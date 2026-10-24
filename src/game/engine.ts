@@ -1,0 +1,1101 @@
+import * as THREE from 'three'
+import { Humanoid } from './humanoid'
+import { CHARACTERS, ISLANDS, WEAPONS } from './fixtures'
+import type { BiomeId, CharacterDef, IslandDef, WeaponDef } from './fixtures'
+
+export type GameInput = {
+  moveX: number
+  moveY: number
+  run: boolean
+  fire: boolean
+  aim: boolean
+  jump: boolean
+  interact: boolean
+  lookDX: number
+  lookDY: number
+}
+
+export type HudState = {
+  hp: number
+  ammo: number
+  mag: number
+  reloading: boolean
+  weapon: string
+  kills: number
+  alive: number
+  biome: string
+  biomeId: BiomeId
+  canEnter: boolean
+  inVehicle: boolean
+  speed: number
+  x: number
+  z: number
+  yaw: number
+  over: null | 'win' | 'lose'
+}
+
+export type GameOptions = {
+  characterId: string
+  cosmetics?: { shirt?: number; gun?: number; vehicle?: number }
+  onHud: (h: HudState) => void
+  onEvent?: (e: { type: 'hit' | 'kill' | 'pickup' | 'damage' | 'destroy' | 'biome'; text?: string }) => void
+}
+
+const GRAVITY = 22
+const rng = (seed: number) => () => {
+  seed |= 0
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+// ---------- procedural textures ----------
+function canvasTexture(size: number, draw: (c: CanvasRenderingContext2D, s: number) => void, repeat = 1) {
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = size
+  draw(cv.getContext('2d')!, size)
+  const t = new THREE.CanvasTexture(cv)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.repeat.set(repeat, repeat)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
+
+function groundTexture(biome: BiomeId, base: number) {
+  const r = rng(biome.length * 99)
+  return canvasTexture(
+    256,
+    (c, s) => {
+      c.fillStyle = hex(base)
+      c.fillRect(0, 0, s, s)
+      if (biome === 'urban') {
+        c.fillStyle = '#4a505b'
+        for (let i = 0; i < 400; i++) c.fillRect(r() * s, r() * s, 2, 2)
+        c.strokeStyle = '#e5e7eb'
+        c.lineWidth = 3
+        c.setLineDash([16, 12])
+        c.beginPath()
+        c.moveTo(s / 2, 0)
+        c.lineTo(s / 2, s)
+        c.moveTo(0, s / 2)
+        c.lineTo(s, s / 2)
+        c.stroke()
+        c.setLineDash([])
+        c.fillStyle = '#6b7280'
+        c.fillRect(0, 0, s, 18)
+        c.fillRect(0, 0, 18, s)
+        return
+      }
+      const specks: Record<string, string[]> = {
+        tropical: ['#3e9142', '#5cbf60', '#2f7a33', '#7ccf5a'],
+        snow: ['#dbe6f3', '#ffffff', '#c7d6e8', '#e8f0fa'],
+        desert: ['#d6a764', '#edc78e', '#c99555', '#f2d3a0'],
+      }
+      for (let i = 0; i < 2200; i++) {
+        c.fillStyle = specks[biome][i % 4]
+        c.fillRect(r() * s, r() * s, 2 + r() * 3, 2 + r() * 3)
+      }
+      if (biome === 'desert') {
+        c.strokeStyle = 'rgba(160,110,50,0.25)'
+        for (let y = 0; y < s; y += 22) {
+          c.beginPath()
+          for (let x = 0; x <= s; x += 8) c.lineTo(x, y + Math.sin(x / 20) * 5)
+          c.stroke()
+        }
+      }
+    },
+    biome === 'urban' ? 10 : 18,
+  )
+}
+
+function wallTexture(wall: number, windowColor: string, glow: boolean) {
+  return canvasTexture(128, (c, s) => {
+    c.fillStyle = hex(wall)
+    c.fillRect(0, 0, s, s)
+    c.fillStyle = 'rgba(0,0,0,0.12)'
+    c.fillRect(0, s - 8, s, 8)
+    for (let i = 0; i < 2; i++)
+      for (let j = 0; j < 2; j++) {
+        c.fillStyle = glow && (i + j) % 2 === 0 ? '#ffe08a' : windowColor
+        c.fillRect(16 + i * 64, 22 + j * 56, 34, 30)
+        c.strokeStyle = 'rgba(255,255,255,0.5)'
+        c.strokeRect(16 + i * 64, 22 + j * 56, 34, 30)
+      }
+  })
+}
+
+// ---------- world entities ----------
+type Collider = { minX: number; maxX: number; minZ: number; maxZ: number; height: number }
+
+type Building = {
+  group: THREE.Group
+  hp: number
+  maxHp: number
+  collider: Collider
+  meshes: THREE.Mesh[]
+  color: number
+  alive: boolean
+  w: number
+  d: number
+  h: number
+}
+
+type Debris = { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number }
+
+type Vehicle = {
+  group: THREE.Group
+  wheels: THREE.Object3D[]
+  heading: number
+  speed: number
+  seat: THREE.Object3D
+}
+
+type Bot = {
+  h: Humanoid
+  hitbox: THREE.Mesh
+  hp: number
+  island: IslandDef
+  target: THREE.Vector3
+  cooldown: number
+  alive: boolean
+  deadTime: number
+  weapon: WeaponDef
+  name: string
+}
+
+type Pickup = { group: THREE.Group; weapon: WeaponDef; taken: boolean }
+
+type Tracer = { line: THREE.Line; life: number }
+
+const BRIDGE_WIDTH = 9
+
+export class Game {
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 600)
+  private clock = new THREE.Clock()
+  private sun: THREE.DirectionalLight
+  private hemi: THREE.HemisphereLight
+  private raf = 0
+  private container: HTMLElement
+  private opts: GameOptions
+  private disposed = false
+  private mobile: boolean
+
+  input: GameInput = { moveX: 0, moveY: 0, run: false, fire: false, aim: false, jump: false, interact: false, lookDX: 0, lookDY: 0 }
+
+  // player
+  private player: Humanoid
+  private pos = new THREE.Vector3(0, 0, -10)
+  private vy = 0
+  private grounded = true
+  private yaw = 0
+  private pitch = 0.18
+  private hp = 100
+  private weapon: WeaponDef = WEAPONS[0]
+  private ammo = WEAPONS[0].mag
+  private reloadT = 0
+  private fireCd = 0
+  private kills = 0
+  private vehicle: Vehicle | null = null
+  private camKick = 0
+  private over: HudState['over'] = null
+  private character: CharacterDef
+
+  private buildings: Building[] = []
+  private debris: Debris[] = []
+  private vehicles: Vehicle[] = []
+  private bots: Bot[] = []
+  private pickups: Pickup[] = []
+  private tracers: Tracer[] = []
+  private sparks: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = []
+  private flash: THREE.Mesh
+  private snow: THREE.Points
+  private biome: IslandDef = ISLANDS[0]
+  private hudTimer = 0
+  private raycaster = new THREE.Raycaster()
+  private matCache = new Map<number, THREE.MeshStandardMaterial>()
+  private unitBox = new THREE.BoxGeometry(1, 1, 1)
+  private bridges: { a: THREE.Vector2; b: THREE.Vector2 }[] = []
+
+  constructor(container: HTMLElement, opts: GameOptions) {
+    this.container = container
+    this.opts = opts
+    this.mobile = matchMedia('(pointer: coarse)').matches
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this.mobile, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.mobile ? 1.25 : 1.75))
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    container.appendChild(this.renderer.domElement)
+    this.renderer.domElement.style.touchAction = 'none'
+
+    this.scene.background = new THREE.Color(ISLANDS[0].sky)
+    this.scene.fog = new THREE.Fog(ISLANDS[0].fog, 60, 220)
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x445533, 0.9)
+    this.scene.add(this.hemi)
+    this.sun = new THREE.DirectionalLight(0xffffff, 2.2)
+    this.sun.castShadow = true
+    const sm = this.mobile ? 1024 : 2048
+    this.sun.shadow.mapSize.set(sm, sm)
+    const sc = this.sun.shadow.camera
+    sc.left = sc.bottom = -45
+    sc.right = sc.top = 45
+    sc.far = 200
+    this.sun.shadow.bias = -0.0005
+    this.scene.add(this.sun, this.sun.target)
+
+    this.character = CHARACTERS.find((c) => c.id === opts.characterId) ?? CHARACTERS[0]
+    const def = opts.cosmetics?.shirt ? { ...this.character, shirt: opts.cosmetics.shirt } : this.character
+    this.player = new Humanoid(def, opts.cosmetics?.gun ?? WEAPONS[0].color)
+    this.scene.add(this.player.root)
+
+    const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+    this.flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.18), flashMat)
+    this.flash.visible = false
+    this.scene.add(this.flash)
+
+    const snowGeo = new THREE.BufferGeometry()
+    const pts = new Float32Array(1500 * 3)
+    for (let i = 0; i < pts.length; i++) pts[i] = (Math.random() - 0.5) * 60
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3))
+    this.snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15, transparent: true, opacity: 0.9 }))
+    this.snow.visible = false
+    this.scene.add(this.snow)
+
+    this.buildWorld()
+    this.resize()
+    window.addEventListener('resize', this.resize)
+    this.loop()
+  }
+
+  // ---------- helpers ----------
+  private mat(color: number) {
+    let m = this.matCache.get(color)
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color, roughness: 0.85 })
+      this.matCache.set(color, m)
+    }
+    return m
+  }
+
+  private boxMesh(w: number, h: number, d: number, m: THREE.Material) {
+    const mesh = new THREE.Mesh(this.unitBox, m)
+    mesh.scale.set(w, h, d)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    return mesh
+  }
+
+  private islandAt(x: number, z: number) {
+    return ISLANDS.find((i) => Math.hypot(x - i.center[0], z - i.center[1]) < i.radius) ?? null
+  }
+
+  private onLand(x: number, z: number) {
+    if (this.islandAt(x, z)) return true
+    const p = new THREE.Vector2(x, z)
+    return this.bridges.some(({ a, b }) => {
+      const ab = b.clone().sub(a)
+      const t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1)
+      return a.clone().addScaledVector(ab, t).distanceTo(p) < BRIDGE_WIDTH / 2
+    })
+  }
+
+  private collides(x: number, z: number, r: number, y = 0) {
+    for (const b of this.buildings) {
+      if (!b.alive) continue
+      const c = b.collider
+      if (y > c.height) continue
+      if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) return true
+    }
+    return false
+  }
+
+  private freeSpot(island: IslandDef, r: () => number, margin: number, minDist = 0) {
+    for (let tries = 0; tries < 60; tries++) {
+      const a = r() * Math.PI * 2
+      const d = minDist + Math.sqrt(r()) * (island.radius - margin - minDist)
+      const x = island.center[0] + Math.cos(a) * d
+      const z = island.center[1] + Math.sin(a) * d
+      if (!this.collides(x, z, margin)) return [x, z] as const
+    }
+    return [island.center[0], island.center[1]] as const
+  }
+
+  // ---------- world ----------
+  private buildWorld() {
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(1200, 1200),
+      new THREE.MeshStandardMaterial({ color: 0x1e88c8, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.92 }),
+    )
+    water.rotation.x = -Math.PI / 2
+    water.position.y = -0.6
+    water.receiveShadow = true
+    water.name = 'water'
+    this.scene.add(water)
+
+    const center = ISLANDS[0]
+    for (const isl of ISLANDS) {
+      const ground = new THREE.Mesh(
+        new THREE.CylinderGeometry(isl.radius, isl.radius + 6, 2, 72),
+        new THREE.MeshStandardMaterial({ map: groundTexture(isl.id, isl.ground), roughness: 0.95 }),
+      )
+      ground.position.set(isl.center[0], -1, isl.center[1])
+      ground.receiveShadow = true
+      this.scene.add(ground)
+      const beach = new THREE.Mesh(new THREE.TorusGeometry(isl.radius + 1.5, 1.6, 6, 72), this.mat(isl.id === 'snow' ? 0xcfdbe8 : isl.id === 'urban' ? 0x6b7280 : 0xf2d9a0))
+      beach.rotation.x = Math.PI / 2
+      beach.position.set(isl.center[0], -0.5, isl.center[1])
+      this.scene.add(beach)
+      if (isl !== center) this.addBridge(center, isl)
+    }
+
+    const r = rng(1337)
+    for (const isl of ISLANDS) this.populateIsland(isl, r)
+  }
+
+  private addBridge(a: IslandDef, b: IslandDef) {
+    const A = new THREE.Vector2(...a.center)
+    const B = new THREE.Vector2(...b.center)
+    const dir = B.clone().sub(A).normalize()
+    const start = A.clone().addScaledVector(dir, a.radius - 4)
+    const end = B.clone().addScaledVector(dir, -(b.radius - 4))
+    this.bridges.push({ a: start, b: end })
+    const len = start.distanceTo(end)
+    const mid = start.clone().add(end).multiplyScalar(0.5)
+    const deck = this.boxMesh(BRIDGE_WIDTH, 0.4, len, this.mat(0x8b5a2b))
+    deck.position.set(mid.x, -0.15, mid.y)
+    deck.rotation.y = Math.atan2(dir.x, dir.y)
+    this.scene.add(deck)
+    for (let s = -1; s <= 1; s += 2) {
+      const rail = this.boxMesh(0.3, 0.8, len, this.mat(0x5c3a1a))
+      rail.position.set(mid.x + dir.y * s * (BRIDGE_WIDTH / 2), 0.4, mid.y - dir.x * s * (BRIDGE_WIDTH / 2))
+      rail.rotation.y = deck.rotation.y
+      this.scene.add(rail)
+    }
+  }
+
+  private populateIsland(isl: IslandDef, r: () => number) {
+    const style = {
+      tropical: { walls: [0xf4e1c1, 0xd9a066, 0xa3d9c9], roof: 0x9c3d2e, count: 10, floors: [1, 2] },
+      snow: { walls: [0x8b5a2b, 0x6d4422, 0xa0522d], roof: 0xf8fafc, count: 10, floors: [1, 2] },
+      desert: { walls: [0xd2a46c, 0xc28e56, 0xe8c48f], roof: 0xb07a43, count: 11, floors: [1, 2] },
+      urban: { walls: [0x64748b, 0x94a3b8, 0x334155, 0x7c3aed], roof: 0x1f2937, count: 18, floors: [3, 7] },
+    }[isl.id]
+
+    for (let i = 0; i < style.count; i++) {
+      const urban = isl.id === 'urban'
+      const w = urban ? 8 + r() * 6 : 5 + r() * 3
+      const d = urban ? 8 + r() * 6 : 5 + r() * 3
+      const floors = style.floors[0] + Math.floor(r() * (style.floors[1] - style.floors[0] + 1))
+      const [x, z] = this.freeSpot(isl, r, Math.max(w, d) / 2 + 3, isl === ISLANDS[0] ? 14 : 6)
+      this.addBuilding(x, z, w, d, floors, style.walls[i % style.walls.length], style.roof, urban)
+    }
+
+    // Vegetation / props per biome.
+    const props = isl.id === 'urban' ? 14 : 26
+    for (let i = 0; i < props; i++) {
+      const [x, z] = this.freeSpot(isl, r, 1.5, 4)
+      const g = new THREE.Group()
+      if (isl.id === 'tropical') {
+        const trunk = this.boxMesh(0.4, 5, 0.4, this.mat(0x8b6b3e))
+        trunk.position.y = 2.5
+        trunk.rotation.z = 0.12
+        g.add(trunk)
+        for (let k = 0; k < 5; k++) {
+          const leaf = this.boxMesh(3, 0.12, 0.8, this.mat(0x2e8b3e))
+          leaf.position.set(0.3, 5, 0)
+          leaf.rotation.set(0, (k / 5) * Math.PI * 2, -0.35)
+          leaf.translateX(1.3)
+          g.add(leaf)
+        }
+      } else if (isl.id === 'snow') {
+        const trunk = this.boxMesh(0.4, 1.2, 0.4, this.mat(0x5b3a1e))
+        trunk.position.y = 0.6
+        g.add(trunk)
+        for (let k = 0; k < 3; k++) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(2 - k * 0.5, 2, 7), this.mat(k === 2 ? 0xf8fafc : 0x1f5f3f))
+          cone.position.y = 1.8 + k * 1.2
+          cone.castShadow = true
+          g.add(cone)
+        }
+      } else if (isl.id === 'desert') {
+        if (r() < 0.6) {
+          const cm = this.mat(0x3f8f47)
+          const body = this.boxMesh(0.6, 3, 0.6, cm)
+          body.position.y = 1.5
+          const arm1 = this.boxMesh(0.4, 1.2, 0.4, cm)
+          arm1.position.set(0.6, 2, 0)
+          const arm2 = this.boxMesh(0.4, 1, 0.4, cm)
+          arm2.position.set(-0.6, 1.6, 0)
+          g.add(body, arm1, arm2)
+        } else {
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1 + r() * 1.2), this.mat(0xa0673a))
+          rock.position.y = 0.5
+          rock.castShadow = true
+          g.add(rock)
+        }
+      } else {
+        const pole = this.boxMesh(0.2, 5, 0.2, this.mat(0x222831))
+        pole.position.y = 2.5
+        const lamp = new THREE.Mesh(this.unitBox, new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff3cac : 0x22d3ee }))
+        lamp.scale.set(0.8, 0.25, 0.4)
+        lamp.position.set(0.3, 5, 0)
+        g.add(pole, lamp)
+      }
+      g.position.set(x, 0, z)
+      g.rotation.y = r() * Math.PI * 2
+      this.scene.add(g)
+    }
+
+    // Two drivable jeeps per island.
+    for (let i = 0; i < 2; i++) {
+      const [x, z] = this.freeSpot(isl, r, 3.5, 8)
+      this.addVehicle(x, z, r() * Math.PI * 2)
+    }
+
+    // Loot: weapons dropped on the ground.
+    for (let i = 0; i < 5; i++) {
+      const [x, z] = this.freeSpot(isl, r, 1.2, 3)
+      this.addPickup(x, z, WEAPONS[1 + Math.floor(r() * (WEAPONS.length - 1))])
+    }
+
+    // Enemies.
+    const botCount = isl === ISLANDS[0] ? 3 : 5
+    for (let i = 0; i < botCount; i++) {
+      const [x, z] = this.freeSpot(isl, r, 1, isl === ISLANDS[0] ? 25 : 5)
+      this.addBot(x, z, isl, CHARACTERS[(i + isl.id.length) % CHARACTERS.length], WEAPONS[Math.floor(r() * 3)])
+    }
+  }
+
+  private addBuilding(x: number, z: number, w: number, d: number, floors: number, color: number, roof: number, urban: boolean) {
+    const h = floors * 3
+    const group = new THREE.Group()
+    group.position.set(x, 0, z)
+    const tex = wallTexture(color, urban ? '#1e293b' : '#5b8db8', urban).clone()
+    tex.repeat.set(Math.max(1, Math.round(w / 3)), floors)
+    tex.needsUpdate = true
+    const body = this.boxMesh(w, h, d, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }))
+    body.position.y = h / 2
+    const roofMesh = urban ? this.boxMesh(w + 0.4, 0.4, d + 0.4, this.mat(roof)) : this.boxMesh(w + 0.8, 0.6, d + 0.8, this.mat(roof))
+    roofMesh.position.y = h + 0.2
+    const door = this.boxMesh(1.4, 2.2, 0.1, this.mat(0x3b2314))
+    door.position.set(0, 1.1, d / 2 + 0.05)
+    group.add(body, roofMesh, door)
+    if (!urban) {
+      const top = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.2, 4), this.mat(roof))
+      top.rotation.y = Math.PI / 4
+      top.position.y = h + 1.5
+      top.castShadow = true
+      group.add(top)
+    }
+    this.scene.add(group)
+    const maxHp = urban ? 200 + floors * 60 : 160
+    const b: Building = {
+      group,
+      hp: maxHp,
+      maxHp,
+      color,
+      alive: true,
+      w,
+      d,
+      h,
+      meshes: group.children as THREE.Mesh[],
+      collider: { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, height: h + 1 },
+    }
+    group.children.forEach((m) => (m.userData.building = b))
+    this.buildings.push(b)
+  }
+
+  private addVehicle(x: number, z: number, heading: number) {
+    const g = new THREE.Group()
+    const color = this.opts.cosmetics?.vehicle ?? 0x4d5d2a
+    const chassis = this.boxMesh(2.2, 0.8, 4, this.mat(color))
+    chassis.position.y = 0.9
+    const hood = this.boxMesh(2, 0.4, 1.2, this.mat(color))
+    hood.position.set(0, 1.4, 1.3)
+    const bar = this.boxMesh(2, 0.12, 0.12, this.mat(0x222222))
+    bar.position.set(0, 2.3, -0.3)
+    const postL = this.boxMesh(0.12, 1, 0.12, this.mat(0x222222))
+    postL.position.set(-0.95, 1.8, -0.3)
+    const postR = postL.clone()
+    postR.position.x = 0.95
+    const glass = this.boxMesh(1.9, 0.6, 0.06, new THREE.MeshStandardMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.5 }))
+    glass.position.set(0, 1.8, 0.65)
+    const light = new THREE.Mesh(this.unitBox, new THREE.MeshBasicMaterial({ color: 0xfff2b0 }))
+    light.scale.set(1.8, 0.2, 0.05)
+    light.position.set(0, 1.1, 2.02)
+    g.add(chassis, hood, bar, postL, postR, glass, light)
+    const wheels: THREE.Object3D[] = []
+    const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 14)
+    for (const [wx, wz] of [[-1.15, 1.3], [1.15, 1.3], [-1.15, -1.3], [1.15, -1.3]]) {
+      const pivot = new THREE.Group()
+      const wheel = new THREE.Mesh(wheelGeo, this.mat(0x151515))
+      wheel.rotation.z = Math.PI / 2
+      wheel.castShadow = true
+      pivot.add(wheel)
+      pivot.position.set(wx, 0.5, wz)
+      g.add(pivot)
+      wheels.push(pivot)
+    }
+    const seat = new THREE.Object3D()
+    seat.position.set(-0.45, 0.15, -0.3)
+    g.add(seat)
+    g.position.set(x, 0, z)
+    g.rotation.y = heading
+    this.scene.add(g)
+    this.vehicles.push({ group: g, wheels, heading, speed: 0, seat })
+  }
+
+  private addPickup(x: number, z: number, weapon: WeaponDef) {
+    const g = new THREE.Group()
+    const m = this.mat(weapon.color)
+    const len = weapon.id === 'sniper' ? 1.4 : weapon.id === 'smg' ? 0.7 : 1
+    const body = this.boxMesh(0.14, 0.2, len, m)
+    const grip = this.boxMesh(0.1, 0.3, 0.14, m)
+    grip.position.set(0, -0.2, -len * 0.2)
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.7, 0.9, 24),
+      new THREE.MeshBasicMaterial({ color: weapon.id === 'sniper' ? 0xffc107 : 0x5eead4, transparent: true, opacity: 0.8, side: THREE.DoubleSide }),
+    )
+    ring.rotation.x = -Math.PI / 2
+    ring.position.y = -0.85
+    const gun = new THREE.Group()
+    gun.add(body, grip)
+    g.add(gun, ring)
+    g.position.set(x, 0.9, z)
+    this.scene.add(g)
+    this.pickups.push({ group: g, weapon, taken: false })
+  }
+
+  private addBot(x: number, z: number, island: IslandDef, def: CharacterDef, weapon: WeaponDef) {
+    const h = new Humanoid(def, weapon.color)
+    h.root.position.set(x, 0, z)
+    const hitbox = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.7), new THREE.MeshBasicMaterial({ visible: false }))
+    hitbox.position.y = 0.95
+    h.root.add(hitbox)
+    this.scene.add(h.root)
+    const bot: Bot = { h, hitbox, hp: 100, island, target: new THREE.Vector3(x, 0, z), cooldown: 1 + Math.random() * 2, alive: true, deadTime: 0, weapon, name: def.name }
+    hitbox.userData.bot = bot
+    this.bots.push(bot)
+  }
+
+  // ---------- loop ----------
+  private resize = () => {
+    const w = this.container.clientWidth
+    const h = this.container.clientHeight
+    this.renderer.setSize(w, h)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+  }
+
+  private loop = () => {
+    if (this.disposed) return
+    this.raf = requestAnimationFrame(this.loop)
+    const dt = Math.min(0.05, this.clock.getDelta())
+    this.update(dt)
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  private update(dt: number) {
+    const inp = this.input
+    const lookScale = inp.aim ? 0.55 : 1
+    this.yaw -= inp.lookDX * 0.0042 * lookScale
+    this.pitch = THREE.MathUtils.clamp(this.pitch + inp.lookDY * 0.0032 * lookScale, -0.6, 0.85)
+    inp.lookDX = inp.lookDY = 0
+
+    if (!this.over) {
+      if (inp.interact) {
+        inp.interact = false
+        this.toggleVehicle()
+      }
+      if (this.vehicle) this.updateVehicle(dt)
+      else this.updatePlayer(dt)
+      this.updateShooting(dt)
+    } else {
+      this.player.update(dt, 0)
+    }
+    this.updateBots(dt)
+    this.updateEffects(dt)
+    this.updateBiome(dt)
+    this.updateCamera(dt)
+
+    this.hudTimer -= dt
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.1
+      this.emitHud()
+    }
+  }
+
+  private updatePlayer(dt: number) {
+    const inp = this.input
+    const f = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw))
+    const r = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw))
+    const move = f.multiplyScalar(inp.moveY).add(r.multiplyScalar(inp.moveX))
+    const mag = Math.min(1, move.length())
+    const running = inp.run && !inp.aim && mag > 0.3
+    const speed = (running ? 8.5 : inp.aim ? 3 : 5) * this.character.speed * mag
+    if (mag > 0.05) {
+      move.normalize()
+      const nx = this.pos.x + move.x * speed * dt
+      const nz = this.pos.z + move.z * speed * dt
+      if (this.onLand(nx, this.pos.z) && !this.collides(nx, this.pos.z, 0.35, this.pos.y)) this.pos.x = nx
+      if (this.onLand(this.pos.x, nz) && !this.collides(this.pos.x, nz, 0.35, this.pos.y)) this.pos.z = nz
+    }
+    if (inp.jump && this.grounded) {
+      this.vy = 8
+      this.grounded = false
+    }
+    inp.jump = false
+    this.vy -= GRAVITY * dt
+    this.pos.y += this.vy * dt
+    if (this.pos.y <= 0) {
+      this.pos.y = 0
+      this.vy = 0
+      this.grounded = true
+    }
+
+    // Face camera direction while aiming/firing (TPS shooter), otherwise face movement.
+    let targetYaw = this.player.root.rotation.y
+    if (inp.aim || inp.fire) targetYaw = this.yaw
+    else if (mag > 0.05) targetYaw = Math.atan2(move.x, move.z)
+    this.player.root.rotation.y = lerpAngle(this.player.root.rotation.y, targetYaw, Math.min(1, dt * 14))
+    this.player.root.position.copy(this.pos)
+    this.player.aiming = inp.aim || inp.fire
+    this.player.state = mag > 0.05 ? (running ? 'run' : 'walk') : 'idle'
+    this.player.update(dt, mag)
+
+    // Auto-loot weapons on the floor.
+    for (const p of this.pickups) {
+      if (p.taken) continue
+      if (p.group.position.distanceTo(new THREE.Vector3(this.pos.x, 0.9, this.pos.z)) < 1.6) {
+        p.taken = true
+        this.scene.remove(p.group)
+        this.weapon = p.weapon
+        this.ammo = p.weapon.mag
+        this.reloadT = 0
+        if (!this.opts.cosmetics?.gun) this.player.setGunColor(p.weapon.color)
+        this.opts.onEvent?.({ type: 'pickup', text: `Recogiste ${p.weapon.name}` })
+      }
+    }
+  }
+
+  private nearestVehicle() {
+    let best: Vehicle | null = null
+    let bd = 4
+    for (const v of this.vehicles) {
+      const d = v.group.position.distanceTo(new THREE.Vector3(this.pos.x, 0, this.pos.z))
+      if (d < bd) {
+        bd = d
+        best = v
+      }
+    }
+    return best
+  }
+
+  private toggleVehicle() {
+    if (this.vehicle) {
+      const v = this.vehicle
+      const side = new THREE.Vector3(-Math.cos(v.heading), 0, Math.sin(v.heading)).multiplyScalar(-2.4)
+      const out = v.group.position.clone().add(side)
+      if (!this.onLand(out.x, out.z) || this.collides(out.x, out.z, 0.4)) out.copy(v.group.position).add(side.negate())
+      v.seat.remove(this.player.root)
+      this.scene.add(this.player.root)
+      this.player.root.rotation.set(0, v.heading, 0)
+      this.pos.set(out.x, 0, out.z)
+      this.player.root.position.copy(this.pos)
+      this.player.state = 'idle'
+      v.speed = 0
+      this.vehicle = null
+      return
+    }
+    const v = this.nearestVehicle()
+    if (!v) return
+    this.vehicle = v
+    this.scene.remove(this.player.root)
+    v.seat.add(this.player.root)
+    this.player.root.position.set(0, 0, 0)
+    this.player.root.rotation.set(0, 0, 0)
+    this.player.state = 'drive'
+    this.yaw = v.heading
+  }
+
+  private updateVehicle(dt: number) {
+    const v = this.vehicle!
+    const inp = this.input
+    const throttle = inp.moveY
+    const maxSpeed = inp.run ? 26 : 18
+    v.speed += throttle * (throttle * v.speed < 0 ? 30 : 12) * dt
+    v.speed -= v.speed * 0.9 * dt
+    v.speed = THREE.MathUtils.clamp(v.speed, -8, maxSpeed)
+    const steer = -inp.moveX
+    v.heading += steer * 1.8 * dt * Math.sign(v.speed) * Math.min(1, Math.abs(v.speed) / 4)
+    const fwd = new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading))
+    const next = v.group.position.clone().addScaledVector(fwd, v.speed * dt)
+    const probe = v.group.position.clone().addScaledVector(fwd, Math.sign(v.speed) * 2.2 + v.speed * dt)
+    if (!this.onLand(probe.x, probe.z) || this.collides(probe.x, probe.z, 1.1)) {
+      if (Math.abs(v.speed) > 10) this.opts.onEvent?.({ type: 'damage', text: '¡Choque!' })
+      v.speed *= -0.25
+    } else v.group.position.copy(next)
+    v.group.rotation.y = v.heading
+    v.wheels.forEach((w, i) => {
+      w.children[0].rotation.x += v.speed * dt * 2
+      if (i < 2) w.rotation.y = steer * 0.45
+    })
+    this.pos.set(v.group.position.x, 0, v.group.position.z)
+    this.player.update(dt, 0)
+
+    // Ram enemies.
+    if (Math.abs(v.speed) > 7) {
+      for (const b of this.bots) {
+        if (b.alive && b.h.root.position.distanceTo(v.group.position) < 2.4) this.damageBot(b, 100, v.group.position)
+      }
+    }
+  }
+
+  private updateShooting(dt: number) {
+    this.fireCd -= dt
+    if (this.reloadT > 0) {
+      this.reloadT -= dt
+      if (this.reloadT <= 0) this.ammo = this.weapon.mag
+      return
+    }
+    if (!this.input.fire || this.fireCd > 0 || this.vehicle) return
+    if (this.ammo <= 0) {
+      this.reloadT = 1.6
+      return
+    }
+    this.fireCd = 1 / this.weapon.fireRate
+    this.ammo--
+    if (this.ammo === 0) this.reloadT = 1.6
+
+    this.player.recoil(this.weapon.recoil)
+    this.camKick += this.weapon.recoil * 0.025
+    this.pitch = Math.max(-0.6, this.pitch - this.weapon.recoil * 0.012)
+
+    const muzzle = this.player.muzzle.getWorldPosition(new THREE.Vector3())
+    this.flash.position.copy(muzzle)
+    this.flash.visible = true
+    this.flash.userData.t = 0.05
+
+    const pellets = this.weapon.id === 'shotgun' ? 6 : 1
+    const camDir = this.camera.getWorldDirection(new THREE.Vector3())
+    const origin = this.camera.position.clone().addScaledVector(camDir, 2)
+    const spread = this.weapon.spread * (this.input.aim ? 0.4 : 1) * (this.player.state === 'run' ? 2 : 1)
+    const targets: THREE.Object3D[] = []
+    this.bots.forEach((b) => b.alive && targets.push(b.hitbox))
+    this.buildings.forEach((b) => b.alive && targets.push(...b.meshes))
+
+    for (let p = 0; p < pellets; p++) {
+      const dir = camDir
+        .clone()
+        .add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread))
+        .normalize()
+      this.raycaster.set(origin, dir)
+      this.raycaster.far = this.weapon.range
+      const hit = this.raycaster.intersectObjects(targets, false)[0]
+      const end = hit ? hit.point : origin.clone().addScaledVector(dir, this.weapon.range)
+      this.addTracer(muzzle, end, 0xffe066)
+      if (!hit) continue
+      const bot = hit.object.userData.bot as Bot | undefined
+      const building = hit.object.userData.building as Building | undefined
+      if (bot) {
+        const headshot = hit.point.y - bot.h.root.position.y > 1.5
+        this.damageBot(bot, this.weapon.damage * (headshot ? 1.8 : 1), this.pos)
+        this.spawnSparks(hit.point, 0xff3030, 6)
+        this.opts.onEvent?.({ type: 'hit', text: headshot ? 'headshot' : undefined })
+      } else if (building) {
+        this.spawnSparks(hit.point, 0xcccccc, 4)
+        this.damageBuilding(building, this.weapon.damage)
+      }
+    }
+  }
+
+  private damageBot(bot: Bot, dmg: number, from: THREE.Vector3) {
+    if (!bot.alive) return
+    bot.hp -= dmg
+    // Which side the shot came from, in the bot's local frame, drives the flinch direction.
+    const local = bot.h.root.worldToLocal(from.clone())
+    bot.h.hit(local.x > 0)
+    bot.cooldown = Math.max(bot.cooldown, 0.35)
+    if (bot.hp <= 0) {
+      bot.alive = false
+      bot.h.die()
+      this.kills++
+      this.opts.onEvent?.({ type: 'kill', text: `Eliminaste a ${bot.name}` })
+      if (this.bots.every((b) => !b.alive)) this.over = 'win'
+    }
+  }
+
+  private damageBuilding(b: Building, dmg: number) {
+    b.hp -= dmg
+    const ratio = Math.max(0, b.hp / b.maxHp)
+    b.group.children.forEach((m) => {
+      const mm = (m as THREE.Mesh).material as THREE.MeshStandardMaterial
+      if (mm.map) mm.color.setScalar(0.45 + ratio * 0.55)
+    })
+    if (b.hp > 0) return
+    b.alive = false
+    this.scene.remove(b.group)
+    const rubble = this.boxMesh(b.w * 0.9, 0.6, b.d * 0.9, this.mat(0x6b6259))
+    rubble.position.set(b.group.position.x, 0.3, b.group.position.z)
+    this.scene.add(rubble)
+    const chunks = Math.min(22, 8 + Math.round(b.h))
+    const m = this.mat(b.color)
+    for (let i = 0; i < chunks; i++) {
+      const s = 0.6 + Math.random() * 1.4
+      const mesh = this.boxMesh(s, s, s, m)
+      mesh.position.set(b.group.position.x + (Math.random() - 0.5) * b.w, Math.random() * b.h, b.group.position.z + (Math.random() - 0.5) * b.d)
+      this.scene.add(mesh)
+      this.debris.push({
+        mesh,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 12, 4 + Math.random() * 8, (Math.random() - 0.5) * 12),
+        spin: new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+        life: 5 + Math.random() * 2,
+      })
+    }
+    this.spawnSparks(new THREE.Vector3(b.group.position.x, 2, b.group.position.z), 0x9ca3af, 20)
+    this.opts.onEvent?.({ type: 'destroy', text: 'Edificio destruido' })
+  }
+
+  private updateBots(dt: number) {
+    const playerPos = this.vehicle ? this.vehicle.group.position : this.pos
+    for (const b of this.bots) {
+      const root = b.h.root
+      if (!b.alive) {
+        b.deadTime += dt
+        b.h.update(dt, 0)
+        if (b.deadTime > 8 && root.parent) this.scene.remove(root)
+        continue
+      }
+      const toPlayer = playerPos.clone().sub(root.position)
+      toPlayer.y = 0
+      const dist = toPlayer.length()
+      const engaged = !this.over && dist < 38
+      let moveDir = new THREE.Vector3()
+      let running = false
+      if (engaged) {
+        const desired = 14
+        if (dist > desired + 3) moveDir = toPlayer.clone().normalize()
+        else if (dist < desired - 4) moveDir = toPlayer.clone().normalize().negate()
+        else moveDir = new THREE.Vector3(-toPlayer.z, 0, toPlayer.x).normalize().multiplyScalar(Math.sin(performance.now() / 900 + root.id) > 0 ? 1 : -1)
+        running = dist > 24
+        root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(toPlayer.x, toPlayer.z), Math.min(1, dt * 8))
+        b.h.aiming = true
+        b.cooldown -= dt
+        if (b.cooldown <= 0) {
+          b.cooldown = 1 / b.weapon.fireRate + 0.6 + Math.random() * 1.2
+          this.botShoot(b, playerPos, dist)
+        }
+      } else {
+        b.h.aiming = false
+        const toT = b.target.clone().sub(root.position)
+        toT.y = 0
+        if (toT.length() < 1.5) {
+          const a = Math.random() * Math.PI * 2
+          const d = Math.random() * b.island.radius * 0.8
+          b.target.set(b.island.center[0] + Math.cos(a) * d, 0, b.island.center[1] + Math.sin(a) * d)
+        } else {
+          moveDir = toT.normalize()
+          root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(moveDir.x, moveDir.z), Math.min(1, dt * 5))
+        }
+      }
+      const sp = (running ? 6.5 : 3.2) * moveDir.length()
+      if (sp > 0) {
+        const nx = root.position.x + moveDir.x * sp * dt
+        const nz = root.position.z + moveDir.z * sp * dt
+        if (this.islandAt(nx, nz) === b.island && !this.collides(nx, nz, 0.4)) root.position.set(nx, 0, nz)
+        else b.target.copy(root.position)
+      }
+      b.h.state = sp > 0 ? (running ? 'run' : 'walk') : 'idle'
+      b.h.update(dt, sp > 0 ? 1 : 0)
+    }
+  }
+
+  private botShoot(b: Bot, target: THREE.Vector3, dist: number) {
+    b.h.recoil(b.weapon.recoil)
+    const muzzle = b.h.muzzle.getWorldPosition(new THREE.Vector3())
+    const hitChance = THREE.MathUtils.clamp(0.55 - dist / 70, 0.08, 0.5) * (this.vehicle ? 0.6 : 1)
+    const hit = Math.random() < hitChance
+    const aim = target.clone().add(new THREE.Vector3(0, 1.2, 0))
+    if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.2) * 2, (Math.random() - 0.5) * 4))
+    this.addTracer(muzzle, aim, 0xff6b6b)
+    if (!hit) return
+    this.hp -= Math.round(b.weapon.damage * 0.45)
+    const local = this.player.root.worldToLocal(b.h.root.position.clone())
+    this.player.hit(local.x > 0)
+    this.opts.onEvent?.({ type: 'damage' })
+    if (this.hp <= 0) {
+      this.hp = 0
+      if (this.vehicle) this.toggleVehicle()
+      this.player.die()
+      this.over = 'lose'
+    }
+  }
+
+  private addTracer(a: THREE.Vector3, b: THREE.Vector3, color: number) {
+    const geo = new THREE.BufferGeometry().setFromPoints([a, b])
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }))
+    this.scene.add(line)
+    this.tracers.push({ line, life: 0.08 })
+  }
+
+  private spawnSparks(p: THREE.Vector3, color: number, n: number) {
+    const m = new THREE.MeshBasicMaterial({ color })
+    for (let i = 0; i < n; i++) {
+      const mesh = new THREE.Mesh(this.unitBox, m)
+      mesh.scale.setScalar(0.08 + Math.random() * 0.1)
+      mesh.position.copy(p)
+      this.scene.add(mesh)
+      this.sparks.push({ mesh, vel: new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 5, (Math.random() - 0.5) * 6), life: 0.4 + Math.random() * 0.3 })
+    }
+  }
+
+  private updateEffects(dt: number) {
+    if (this.flash.visible) {
+      this.flash.userData.t -= dt
+      this.flash.rotation.z += 1.3
+      if (this.flash.userData.t <= 0) this.flash.visible = false
+    }
+    this.tracers = this.tracers.filter((t) => {
+      t.life -= dt
+      ;(t.line.material as THREE.LineBasicMaterial).opacity = Math.max(0, t.life / 0.08)
+      if (t.life > 0) return true
+      this.scene.remove(t.line)
+      t.line.geometry.dispose()
+      ;(t.line.material as THREE.Material).dispose()
+      return false
+    })
+    this.sparks = this.sparks.filter((s) => {
+      s.life -= dt
+      s.vel.y -= GRAVITY * 0.6 * dt
+      s.mesh.position.addScaledVector(s.vel, dt)
+      if (s.life > 0) return true
+      this.scene.remove(s.mesh)
+      return false
+    })
+    this.debris = this.debris.filter((d) => {
+      d.life -= dt
+      d.vel.y -= GRAVITY * dt
+      d.mesh.position.addScaledVector(d.vel, dt)
+      const half = d.mesh.scale.y / 2
+      if (d.mesh.position.y < half) {
+        d.mesh.position.y = half
+        d.vel.y *= -0.3
+        d.vel.x *= 0.7
+        d.vel.z *= 0.7
+        d.spin.multiplyScalar(0.6)
+      }
+      d.mesh.rotation.x += d.spin.x * dt
+      d.mesh.rotation.y += d.spin.y * dt
+      if (d.life < 1) d.mesh.scale.multiplyScalar(1 - dt * 2)
+      if (d.life > 0) return true
+      this.scene.remove(d.mesh)
+      return false
+    })
+    const t = performance.now() / 1000
+    for (const p of this.pickups) {
+      if (p.taken) continue
+      p.group.children[0].rotation.y = t * 1.5
+      p.group.position.y = 0.9 + Math.sin(t * 2 + p.group.position.x) * 0.12
+    }
+    if (this.snow.visible) {
+      const arr = this.snow.geometry.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < arr.count; i++) {
+        let y = arr.getY(i) - dt * 3
+        if (y < -5) y = 30
+        arr.setY(i, y)
+        arr.setX(i, arr.getX(i) + Math.sin(t + i) * dt * 0.3)
+      }
+      arr.needsUpdate = true
+      this.snow.position.set(this.pos.x, 0, this.pos.z)
+    }
+  }
+
+  private updateBiome(dt: number) {
+    const isl = this.islandAt(this.pos.x, this.pos.z)
+    if (isl && isl !== this.biome) {
+      this.biome = isl
+      this.opts.onEvent?.({ type: 'biome', text: isl.name })
+    }
+    const b = this.biome
+    const k = Math.min(1, dt * 1.5)
+    ;(this.scene.background as THREE.Color).lerp(new THREE.Color(b.sky), k)
+    ;(this.scene.fog as THREE.Fog).color.lerp(new THREE.Color(b.fog), k)
+    this.sun.color.lerp(new THREE.Color(b.sun), k)
+    this.sun.intensity += (b.sunIntensity - this.sun.intensity) * k
+    this.hemi.intensity += (b.ambient - this.hemi.intensity) * k
+    this.hemi.groundColor.lerp(new THREE.Color(b.ground).multiplyScalar(0.5), k)
+    this.snow.visible = b.id === 'snow'
+    this.sun.position.set(this.pos.x + 30, 60, this.pos.z + 20)
+    this.sun.target.position.set(this.pos.x, 0, this.pos.z)
+  }
+
+  private updateCamera(dt: number) {
+    const aim = this.input.aim && !this.vehicle
+    const dist = this.vehicle ? 8 : aim ? 1.6 : 2.9
+    const shoulder = this.vehicle ? 0 : aim ? 0.55 : 0.7
+    const height = this.vehicle ? 2.6 : 1.55
+    const fov = aim ? (this.weapon.id === 'sniper' ? 30 : 50) : 68
+    this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 10)
+    this.camera.updateProjectionMatrix()
+
+    const yaw = this.yaw
+    const pitch = this.pitch + this.camKick
+    this.camKick *= Math.max(0, 1 - dt * 12)
+    const d = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw))
+    const base = this.vehicle ? this.vehicle.group.position : this.pos
+    const target = base.clone().add(new THREE.Vector3(0, height, 0)).addScaledVector(right, shoulder)
+    const cam = target.clone().addScaledVector(d, -dist)
+    if (cam.y < 0.3) cam.y = 0.3
+    this.camera.position.lerp(cam, Math.min(1, dt * 18))
+    this.camera.lookAt(target.clone().addScaledVector(d, 20))
+
+    // Vehicles: slowly realign camera behind the car when driving.
+    if (this.vehicle && Math.abs(this.vehicle.speed) > 2) this.yaw = lerpAngle(this.yaw, this.vehicle.heading, Math.min(1, dt * 2))
+  }
+
+  private emitHud() {
+    this.opts.onHud({
+      hp: this.hp,
+      ammo: this.ammo,
+      mag: this.weapon.mag,
+      reloading: this.reloadT > 0,
+      weapon: this.weapon.name,
+      kills: this.kills,
+      alive: this.bots.filter((b) => b.alive).length + (this.hp > 0 ? 1 : 0),
+      biome: this.biome.name,
+      biomeId: this.biome.id,
+      canEnter: !this.vehicle && !!this.nearestVehicle(),
+      inVehicle: !!this.vehicle,
+      speed: this.vehicle ? Math.abs(Math.round(this.vehicle.speed * 3.6)) : 0,
+      x: this.pos.x,
+      z: this.pos.z,
+      yaw: this.yaw,
+      over: this.over,
+    })
+  }
+
+  dispose() {
+    this.disposed = true
+    cancelAnimationFrame(this.raf)
+    window.removeEventListener('resize', this.resize)
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose()
+    })
+    this.renderer.dispose()
+    this.renderer.domElement.remove()
+  }
+}
+
+function lerpAngle(a: number, b: number, t: number) {
+  let d = b - a
+  while (d > Math.PI) d -= Math.PI * 2
+  while (d < -Math.PI) d += Math.PI * 2
+  return a + d * t
+}

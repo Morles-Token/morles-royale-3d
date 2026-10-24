@@ -1,0 +1,192 @@
+// Static game data. Later milestones move the shop catalogue and player
+// inventory to Netlify Database; everything here is the single source of truth
+// for now.
+
+export type CharacterDef = {
+  id: string
+  name: string
+  role: string
+  bio: string
+  skin: number
+  shirt: number
+  pants: number
+  hair: number
+  accent: number
+  speed: number
+}
+
+export const CHARACTERS: CharacterDef[] = [
+  {
+    id: 'kai',
+    name: 'Kai "Halcón"',
+    role: 'Asalto',
+    bio: 'Ex-piloto de rescate. Corre más rápido tras cada baja.',
+    skin: 0xc68642,
+    shirt: 0xff6a00,
+    pants: 0x1f2937,
+    hair: 0x111111,
+    accent: 0xffd166,
+    speed: 1.05,
+  },
+  {
+    id: 'luna',
+    name: 'Luna Vex',
+    role: 'Francotiradora',
+    bio: 'Silenciosa y precisa. Nadie la ve venir desde las dunas.',
+    skin: 0xf1c27d,
+    shirt: 0x7c3aed,
+    pants: 0x111827,
+    hair: 0xe11d48,
+    accent: 0xa78bfa,
+    speed: 1,
+  },
+  {
+    id: 'bruno',
+    name: 'Bruno "Tanque"',
+    role: 'Pesado',
+    bio: 'Más vida, menos velocidad. Su escopeta abre puertas.',
+    skin: 0x8d5524,
+    shirt: 0x16a34a,
+    pants: 0x3f3f46,
+    hair: 0x27272a,
+    accent: 0x86efac,
+    speed: 0.9,
+  },
+  {
+    id: 'yuki',
+    name: 'Yuki Frost',
+    role: 'Exploradora',
+    bio: 'Nacida en la isla nevada. Se mueve sin dejar huella.',
+    skin: 0xffe0bd,
+    shirt: 0x0ea5e9,
+    pants: 0xe5e7eb,
+    hair: 0xf8fafc,
+    accent: 0x7dd3fc,
+    speed: 1.08,
+  },
+  {
+    id: 'rex',
+    name: 'Rex Morles',
+    role: 'Comandante',
+    bio: 'Fundador del torneo Morles. Manda con el ejemplo.',
+    skin: 0xe0ac69,
+    shirt: 0xdc2626,
+    pants: 0x0f172a,
+    hair: 0x3b2314,
+    accent: 0xfacc15,
+    speed: 1,
+  },
+]
+
+export type BiomeId = 'snow' | 'desert' | 'urban' | 'tropical'
+
+export type IslandDef = {
+  id: BiomeId
+  name: string
+  center: [number, number]
+  radius: number
+  ground: number
+  sky: number
+  fog: number
+  sun: number
+  sunIntensity: number
+  ambient: number
+}
+
+// The original tropical hub plus the three new seasonal islands.
+export const ISLANDS: IslandDef[] = [
+  {
+    id: 'tropical',
+    name: 'Isla Central',
+    center: [0, 0],
+    radius: 70,
+    ground: 0x4caf50,
+    sky: 0x87ceeb,
+    fog: 0xa7d8f0,
+    sun: 0xffffff,
+    sunIntensity: 2.2,
+    ambient: 0.9,
+  },
+  {
+    id: 'snow',
+    name: 'Picos Helados',
+    center: [-170, -120],
+    radius: 75,
+    ground: 0xeef4fb,
+    sky: 0xc9d8e6,
+    fog: 0xdfe8f1,
+    sun: 0xcfe3ff,
+    sunIntensity: 1.6,
+    ambient: 1.2,
+  },
+  {
+    id: 'desert',
+    name: 'Dunas Rojas',
+    center: [180, -110],
+    radius: 75,
+    ground: 0xe3b778,
+    sky: 0xf5c98b,
+    fog: 0xf0c890,
+    sun: 0xffd29a,
+    sunIntensity: 2.8,
+    ambient: 0.8,
+  },
+  {
+    id: 'urban',
+    name: 'Ciudad Neón',
+    center: [0, 190],
+    radius: 80,
+    ground: 0x555b66,
+    sky: 0x2a2f45,
+    fog: 0x3b4160,
+    sun: 0xb7c3ff,
+    sunIntensity: 1.2,
+    ambient: 0.7,
+  },
+]
+
+export type WeaponDef = {
+  id: string
+  name: string
+  damage: number
+  fireRate: number // shots per second
+  range: number
+  spread: number
+  recoil: number
+  color: number
+  mag: number
+}
+
+export const WEAPONS: WeaponDef[] = [
+  { id: 'pistol', name: 'Pistola M9', damage: 14, fireRate: 3, range: 60, spread: 0.02, recoil: 0.5, color: 0x333333, mag: 12 },
+  { id: 'smg', name: 'SMG Vortex', damage: 9, fireRate: 11, range: 45, spread: 0.05, recoil: 0.35, color: 0x1e3a8a, mag: 30 },
+  { id: 'ar', name: 'Rifle AK-M', damage: 18, fireRate: 7, range: 80, spread: 0.03, recoil: 0.7, color: 0x7c4a1e, mag: 30 },
+  { id: 'shotgun', name: 'Escopeta M1887', damage: 45, fireRate: 1.2, range: 22, spread: 0.08, recoil: 1.4, color: 0x52341c, mag: 6 },
+  { id: 'sniper', name: 'Sniper AWM', damage: 85, fireRate: 0.8, range: 160, spread: 0.002, recoil: 1.8, color: 0x14532d, mag: 5 },
+]
+
+export type ShopCategory = 'skin' | 'arma' | 'vehiculo'
+
+export type ShopItem = {
+  id: string
+  name: string
+  category: ShopCategory
+  description: string
+  rarity: 'Épico' | 'Legendario' | 'Mítico'
+  color: string
+}
+
+export const PRICE_BNB = '0.002'
+export const PAYMENT_ADDRESS = '0x49ca95109188b814139ccf7E17aB3CB0D808a679'
+
+export const SHOP_ITEMS: ShopItem[] = [
+  { id: 'skin-dragon', name: 'Traje Dragón Dorado', category: 'skin', description: 'Armadura de escamas doradas con estela de fuego.', rarity: 'Mítico', color: '#f59e0b' },
+  { id: 'skin-cyber', name: 'Cyber Ninja', category: 'skin', description: 'Visor neón y chaqueta reactiva a disparos.', rarity: 'Legendario', color: '#06b6d4' },
+  { id: 'skin-ice', name: 'Reina del Hielo', category: 'skin', description: 'Edición limitada de Picos Helados.', rarity: 'Épico', color: '#93c5fd' },
+  { id: 'arma-ak-fuego', name: 'AK-M Llama Eterna', category: 'arma', description: 'Balas trazadoras rojas y +5% de daño visual.', rarity: 'Legendario', color: '#ef4444' },
+  { id: 'arma-awm-oro', name: 'AWM Oro Puro', category: 'arma', description: 'Mira dorada con efecto de impacto brillante.', rarity: 'Mítico', color: '#eab308' },
+  { id: 'arma-smg-toxic', name: 'SMG Tóxica', category: 'arma', description: 'Camuflaje ácido animado.', rarity: 'Épico', color: '#84cc16' },
+  { id: 'vehiculo-jeep-tigre', name: 'Jeep Tigre', category: 'vehiculo', description: 'Jeep 4x4 con pintura de tigre y bocina rugido.', rarity: 'Legendario', color: '#f97316' },
+  { id: 'vehiculo-buggy-neon', name: 'Buggy Neón', category: 'vehiculo', description: 'Buggy ligero con luces de Ciudad Neón.', rarity: 'Épico', color: '#d946ef' },
+  { id: 'vehiculo-monster', name: 'Monster Truck BNB', category: 'vehiculo', description: 'Ruedas gigantes y emblema BNB.', rarity: 'Mítico', color: '#facc15' },
+]
