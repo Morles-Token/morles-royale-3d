@@ -1,9 +1,10 @@
-// Wallet connection (Web3-Onboard, injected wallets) and direct BNB payments on BSC.
-// Everything here runs in the browser only; the onboard bundle is lazy-loaded on
-// first use so it never touches SSR or the initial page weight.
+// Wallet connection (Web3-Onboard, injected wallets) and MLC (BEP20) payments on BSC.
+// Everything here runs in the browser only; the onboard and ethers bundles are
+// lazy-loaded on first use so they never touch SSR or the initial page weight.
 
 import type { OnboardAPI } from '@web3-onboard/core'
-import { PAYMENT_ADDRESS, PRICE_BNB } from '@/game/fixtures'
+import { CATEGORY_WALLETS, MLC_TOKEN, PRICE_MLC } from '@/game/fixtures'
+import type { ShopCategory } from '@/game/fixtures'
 
 type Eip1193 = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>
@@ -12,8 +13,12 @@ type Eip1193 = {
 export type WalletState = { address: string; label: string } | null
 
 const BSC_CHAIN_ID = '0x38'
-// 0.002 BNB in wei (2 * 10^15).
-export const PRICE_WEI_HEX = '0x71afd498d0000'
+
+const ERC20_ABI = [
+  'function decimals() view returns (uint8)',
+  'function balanceOf(address owner) view returns (uint256)',
+  'function transfer(address to, uint256 amount) returns (bool)',
+]
 
 const BSC_PARAMS = {
   chainId: BSC_CHAIN_ID,
@@ -43,16 +48,25 @@ export function subscribeWallet(fn: (w: WalletState) => void) {
 async function getOnboard() {
   if (!onboardPromise) {
     onboardPromise = (async () => {
-      const [{ default: Onboard }, { default: injectedModule, ProviderLabel }] = await Promise.all([
-        import('@web3-onboard/core'),
-        import('@web3-onboard/injected-wallets'),
-      ])
+      const [{ default: Onboard }, { default: injectedModule, ProviderLabel }] =
+        await Promise.all([
+          import('@web3-onboard/core'),
+          import('@web3-onboard/injected-wallets'),
+        ])
       const injected = injectedModule({
         // Always list the three supported wallets, even when not installed,
         // so players see where to get them.
-        displayUnavailable: [ProviderLabel.Trust, ProviderLabel.SafePal, ProviderLabel.Binance],
+        displayUnavailable: [
+          ProviderLabel.Trust,
+          ProviderLabel.SafePal,
+          ProviderLabel.Binance,
+        ],
         sort: (wallets) => {
-          const order = [ProviderLabel.SafePal, ProviderLabel.Trust, ProviderLabel.Binance] as string[]
+          const order = [
+            ProviderLabel.SafePal,
+            ProviderLabel.Trust,
+            ProviderLabel.Binance,
+          ] as string[]
           return [...wallets].sort((a, b) => {
             const ia = order.indexOf(a.label)
             const ib = order.indexOf(b.label)
@@ -62,13 +76,23 @@ async function getOnboard() {
       })
       return Onboard({
         wallets: [injected],
-        chains: [{ id: BSC_CHAIN_ID, token: 'BNB', label: 'BNB Smart Chain', rpcUrl: BSC_PARAMS.rpcUrls[0] }],
+        chains: [
+          {
+            id: BSC_CHAIN_ID,
+            token: 'BNB',
+            label: 'BNB Smart Chain',
+            rpcUrl: BSC_PARAMS.rpcUrls[0],
+          },
+        ],
         appMetadata: {
           name: 'Morles Royale 3D',
           icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ff6a00" d="M12 2 3 7v10l9 5 9-5V7z"/></svg>',
           description: 'Battle royale 3D con tienda en BNB Smart Chain',
         },
-        accountCenter: { desktop: { enabled: false }, mobile: { enabled: false } },
+        accountCenter: {
+          desktop: { enabled: false },
+          mobile: { enabled: false },
+        },
         connect: { autoConnectLastWallet: true },
         theme: 'dark',
       })
@@ -78,8 +102,15 @@ async function getOnboard() {
 }
 
 function injectedFallback(): Eip1193 | null {
-  const w = window as unknown as { ethereum?: Eip1193; trustwallet?: Eip1193; safepal?: { ethereum?: Eip1193 }; BinanceChain?: Eip1193 }
-  return w.ethereum ?? w.trustwallet ?? w.safepal?.ethereum ?? w.BinanceChain ?? null
+  const w = window as unknown as {
+    ethereum?: Eip1193
+    trustwallet?: Eip1193
+    safepal?: { ethereum?: Eip1193 }
+    BinanceChain?: Eip1193
+  }
+  return (
+    w.ethereum ?? w.trustwallet ?? w.safepal?.ethereum ?? w.BinanceChain ?? null
+  )
 }
 
 export async function connectWallet(): Promise<WalletState> {
@@ -89,12 +120,18 @@ export async function connectWallet(): Promise<WalletState> {
     const wallets = await onboard.connectWallet()
     if (!wallets?.length) return null
     const w = wallets[0]
-    current = { provider: w.provider as unknown as Eip1193, address: w.accounts[0].address, label: w.label }
+    current = {
+      provider: w.provider as unknown as Eip1193,
+      address: w.accounts[0].address,
+      label: w.label,
+    }
   } catch (err) {
     // If the onboard bundle fails for any reason, fall back to the raw injected provider.
     const provider = injectedFallback()
     if (!provider) throw err
-    const accounts = (await provider.request({ method: 'eth_requestAccounts' })) as string[]
+    const accounts = (await provider.request({
+      method: 'eth_requestAccounts',
+    })) as string[]
     current = { provider, address: accounts[0], label: 'Wallet' }
   }
   emit()
@@ -117,28 +154,76 @@ async function ensureBsc(provider: Eip1193) {
   const chain = (await provider.request({ method: 'eth_chainId' })) as string
   if (chain?.toLowerCase() === BSC_CHAIN_ID) return
   try {
-    await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: BSC_CHAIN_ID }] })
+    await provider.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: BSC_CHAIN_ID }],
+    })
   } catch (e) {
     if ((e as { code?: number }).code === 4902) {
-      await provider.request({ method: 'wallet_addEthereumChain', params: [BSC_PARAMS] })
+      await provider.request({
+        method: 'wallet_addEthereumChain',
+        params: [BSC_PARAMS],
+      })
     } else throw e
   }
 }
 
-/** Sends exactly PRICE_BNB to the store address on BSC and resolves with the tx hash. */
-export async function payBnb(): Promise<string> {
+export class PaymentError extends Error {}
+
+/**
+ * Debits PRICE_MLC from the connected wallet by calling `transfer` on the MLC
+ * contract, sending it to the wallet for the item's category. Resolves with the
+ * tx hash as soon as the wallet signs and broadcasts; it doesn't wait for mining.
+ */
+export async function payMlc(category: ShopCategory): Promise<string> {
   if (!current) await connectWallet()
-  if (!current) throw new Error('Conecta una wallet para comprar')
+  if (!current) throw new PaymentError('Conecta una wallet para comprar')
   const { provider, address } = current
   await ensureBsc(provider)
-  const hash = (await provider.request({
-    method: 'eth_sendTransaction',
-    params: [{ from: address, to: PAYMENT_ADDRESS, value: PRICE_WEI_HEX, chainId: BSC_CHAIN_ID }],
-  })) as string
-  return hash
+  const { BrowserProvider, Contract, parseUnits, formatUnits } =
+    await import('ethers')
+  const signer = await new BrowserProvider(provider, 56).getSigner(address)
+  const token = new Contract(MLC_TOKEN.address, ERC20_ABI, signer)
+  const decimals = Number(await token.decimals())
+  const amount = parseUnits(PRICE_MLC, decimals)
+  const balance = (await token.balanceOf(address)) as bigint
+  if (balance < amount) {
+    throw new PaymentError(
+      `Saldo insuficiente: tienes ${Number(formatUnits(balance, decimals)).toLocaleString('es')} ${MLC_TOKEN.symbol} y necesitas ${PRICE_MLC}`,
+    )
+  }
+  // ERC-20 transfer(to, amount), sent unchecked so we get the hash right after the
+  // wallet signs instead of waiting for the node to index the pending tx.
+  return signer.sendUncheckedTransaction({
+    to: MLC_TOKEN.address,
+    data: token.interface.encodeFunctionData('transfer', [
+      CATEGORY_WALLETS[category],
+      amount,
+    ]),
+  })
 }
 
-export const PRICE_LABEL = `COMPRAR AHORA POR ${PRICE_BNB} BNB`
+/** Turns wallet/ethers errors into a short Spanish message for a toast. */
+export function paymentErrorMessage(e: unknown) {
+  if (e instanceof PaymentError) return e.message
+  const err = e as {
+    code?: number | string
+    info?: { error?: { code?: number } }
+    shortMessage?: string
+    message?: string
+  }
+  if (
+    err?.code === 4001 ||
+    err?.code === 'ACTION_REJECTED' ||
+    err?.info?.error?.code === 4001
+  )
+    return 'Pago cancelado en la wallet'
+  if (err?.code === 'INSUFFICIENT_FUNDS')
+    return 'No tienes BNB suficiente para pagar el gas'
+  return err?.shortMessage ?? err?.message ?? 'No se pudo enviar el pago'
+}
+
+export const PRICE_LABEL = `COMPRAR AHORA POR ${PRICE_MLC} ${MLC_TOKEN.symbol}`
 
 /** Deep link that opens the current page inside Trust Wallet's dApp browser (Android/iOS). */
 export function trustDeepLink(url: string) {

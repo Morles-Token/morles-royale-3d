@@ -1,5 +1,5 @@
 // Player inventory, stored in localStorage for now. A later milestone moves this to
-// Netlify Database and verifies each purchase's tx hash on-chain before granting it.
+// Netlify Database and verifies each purchase's MLC transfer on-chain before granting it.
 import { useSyncExternalStore } from 'react'
 import { SHOP_ITEMS } from './fixtures'
 import type { ShopCategory } from './fixtures'
@@ -55,7 +55,9 @@ export function recordPurchase(itemId: string, txHash: string) {
   write({
     ...inv,
     purchases: [...inv.purchases, { itemId, txHash, at: Date.now() }],
-    equipped: item ? { ...inv.equipped, [item.category]: itemId } : inv.equipped,
+    equipped: item
+      ? { ...inv.equipped, [item.category]: itemId }
+      : inv.equipped,
   })
 }
 
@@ -74,5 +76,9 @@ export function cosmeticsFor(inv: Inventory) {
     const item = SHOP_ITEMS.find((i) => i.id === inv.equipped[cat])
     return item ? parseInt(item.color.slice(1), 16) : undefined
   }
-  return { shirt: color('skin'), gun: color('arma'), vehicle: color('vehiculo') }
+  return {
+    shirt: color('skin'),
+    gun: color('arma'),
+    vehicle: color('vehiculo'),
+  }
 }

@@ -1,10 +1,23 @@
 import { useEffect, useState } from 'react'
-import { Car, Crosshair, ExternalLink, Shirt, Smartphone, Check } from 'lucide-react'
+import {
+  Car,
+  Crosshair,
+  ExternalLink,
+  Shirt,
+  Smartphone,
+  Check,
+} from 'lucide-react'
 import { toast } from 'sonner'
-import { SHOP_ITEMS } from '@/game/fixtures'
+import { CATEGORY_WALLETS, MLC_TOKEN, SHOP_ITEMS } from '@/game/fixtures'
 import type { ShopCategory, ShopItem } from '@/game/fixtures'
 import { equip, owns, recordPurchase, useInventory } from '@/game/inventory'
-import { PRICE_LABEL, payBnb, trustDeepLink } from '@/lib/web3'
+import {
+  PRICE_LABEL,
+  payMlc,
+  paymentErrorMessage,
+  shortAddress,
+  trustDeepLink,
+} from '@/lib/web3'
 import { cn } from '@/lib/utils'
 
 const TABS: { id: ShopCategory; label: string; icon: typeof Shirt }[] = [
@@ -28,20 +41,23 @@ export function Shop({ compact = false }: { compact?: boolean }) {
   // Fire-and-forget purchase: the UI stays interactive while the wallet signs.
   const buy = (item: ShopItem) => {
     setPending((p) => ({ ...p, [item.id]: true }))
-    const id = toast.loading(`Confirma el pago en tu wallet`, { description: item.name })
-    payBnb()
+    const id = toast.loading(`Confirma el pago en tu wallet`, {
+      description: item.name,
+    })
+    payMlc(item.category)
       .then((hash) => {
         recordPurchase(item.id, hash)
         toast.success(`¡${item.name} es tuyo!`, {
           id,
-          description: 'Pago enviado en BNB Smart Chain',
-          action: { label: 'Ver tx', onClick: () => window.open(`https://bscscan.com/tx/${hash}`, '_blank') },
+          description: `Pago en ${MLC_TOKEN.symbol} enviado en BNB Smart Chain`,
+          action: {
+            label: 'Ver tx',
+            onClick: () =>
+              window.open(`https://bscscan.com/tx/${hash}`, '_blank'),
+          },
         })
       })
-      .catch((e: { code?: number; message?: string }) => {
-        const msg = e?.code === 4001 ? 'Pago cancelado en la wallet' : (e?.message ?? 'No se pudo enviar el pago')
-        toast.error(msg, { id })
-      })
+      .catch((e: unknown) => toast.error(paymentErrorMessage(e), { id }))
       .finally(() => setPending((p) => ({ ...p, [item.id]: false })))
   }
 
@@ -54,7 +70,9 @@ export function Shop({ compact = false }: { compact?: boolean }) {
             onClick={() => setTab(t.id)}
             className={cn(
               'clip-btn flex items-center gap-2 px-4 py-2 text-sm font-bold uppercase tracking-wide transition',
-              tab === t.id ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground hover:text-foreground',
+              tab === t.id
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-secondary text-muted-foreground hover:text-foreground',
             )}
           >
             <t.icon className="size-4" />
@@ -63,19 +81,52 @@ export function Shop({ compact = false }: { compact?: boolean }) {
         ))}
       </div>
 
-      <div className={cn('grid gap-4', compact ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-3')}>
+      <p className="text-xs text-muted-foreground">
+        Los pagos de {TABS.find((t) => t.id === tab)!.label.toLowerCase()} van a{' '}
+        <a
+          href={`https://bscscan.com/address/${CATEGORY_WALLETS[tab]}`}
+          target="_blank"
+          rel="noreferrer"
+          className="font-mono text-foreground underline-offset-2 hover:underline"
+        >
+          {shortAddress(CATEGORY_WALLETS[tab])}
+        </a>
+        . Necesitas {MLC_TOKEN.symbol} y un poco de BNB para el gas.
+      </p>
+
+      <div
+        className={cn(
+          'grid gap-4',
+          compact
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+            : 'sm:grid-cols-2 lg:grid-cols-3',
+        )}
+      >
         {items.map((item) => {
           const has = owns(inv, item.id)
           const equipped = inv.equipped[item.category] === item.id
           const Icon = TABS.find((t) => t.id === item.category)!.icon
           return (
-            <div key={item.id} className="group relative overflow-hidden rounded-lg border border-border bg-card">
+            <div
+              key={item.id}
+              className="group relative overflow-hidden rounded-lg border border-border bg-card"
+            >
               <div
                 className="relative flex h-32 items-center justify-center"
-                style={{ background: `radial-gradient(circle at 50% 60%, ${item.color}aa, ${item.color}22 60%, transparent 80%), linear-gradient(160deg, #1b2236, #0e1220)` }}
+                style={{
+                  background: `radial-gradient(circle at 50% 60%, ${item.color}aa, ${item.color}22 60%, transparent 80%), linear-gradient(160deg, #1b2236, #0e1220)`,
+                }}
               >
-                <Icon className="size-14 text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)] transition group-hover:scale-110" strokeWidth={1.5} />
-                <span className={cn('absolute left-3 top-3 rounded border px-2 py-0.5 text-[11px] font-bold uppercase', rarityStyle[item.rarity])}>
+                <Icon
+                  className="size-14 text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)] transition group-hover:scale-110"
+                  strokeWidth={1.5}
+                />
+                <span
+                  className={cn(
+                    'absolute left-3 top-3 rounded border px-2 py-0.5 text-[11px] font-bold uppercase',
+                    rarityStyle[item.rarity],
+                  )}
+                >
                   {item.rarity}
                 </span>
                 {has && (
@@ -86,15 +137,23 @@ export function Shop({ compact = false }: { compact?: boolean }) {
               </div>
               <div className="space-y-3 p-4">
                 <div>
-                  <h3 className="font-display text-lg leading-tight">{item.name}</h3>
-                  <p className="text-sm text-muted-foreground">{item.description}</p>
+                  <h3 className="font-display text-lg leading-tight">
+                    {item.name}
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    {item.description}
+                  </p>
                 </div>
                 {has ? (
                   <button
-                    onClick={() => equip(item.category, equipped ? undefined : item.id)}
+                    onClick={() =>
+                      equip(item.category, equipped ? undefined : item.id)
+                    }
                     className={cn(
                       'w-full rounded-md px-3 py-2.5 text-sm font-bold uppercase tracking-wide',
-                      equipped ? 'bg-emerald-500 text-emerald-950' : 'bg-secondary text-foreground hover:bg-muted',
+                      equipped
+                        ? 'bg-emerald-500 text-emerald-950'
+                        : 'bg-secondary text-foreground hover:bg-muted',
                     )}
                   >
                     {equipped ? 'Equipado' : 'Equipar'}
@@ -133,16 +192,23 @@ function MobileWalletHint() {
         <Smartphone className="size-4" /> ¿Juegas en Android?
       </p>
       <p className="mb-3 text-muted-foreground">
-        Para firmar el pago abre Morles Royale dentro del navegador DApp de tu wallet (SafePal, Trust Wallet o Binance Web3 Wallet).
+        Para firmar el pago abre Morles Royale dentro del navegador DApp de tu
+        wallet (SafePal, Trust Wallet o Binance Web3 Wallet).
       </p>
       <div className="flex flex-wrap gap-2">
-        <a href={trustDeepLink(url)} className="inline-flex items-center gap-1 rounded-md bg-sky-500 px-3 py-2 font-bold text-white">
+        <a
+          href={trustDeepLink(url)}
+          className="inline-flex items-center gap-1 rounded-md bg-sky-500 px-3 py-2 font-bold text-white"
+        >
           Abrir en Trust Wallet <ExternalLink className="size-3.5" />
         </a>
         <button
           onClick={() => {
             navigator.clipboard?.writeText(url)
-            toast.success('Enlace copiado', { description: 'Pégalo en el navegador DApp de SafePal o Binance Web3 Wallet' })
+            toast.success('Enlace copiado', {
+              description:
+                'Pégalo en el navegador DApp de SafePal o Binance Web3 Wallet',
+            })
           }}
           className="rounded-md bg-secondary px-3 py-2 font-bold"
         >

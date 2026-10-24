@@ -1,6 +1,17 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Crosshair, Heart, ShoppingCart, Skull, Users, Car, Plus } from 'lucide-react'
+import {
+  ArrowLeft,
+  Crosshair,
+  Cross,
+  Heart,
+  ShoppingCart,
+  Skull,
+  Users,
+  Car,
+  Plus,
+  RotateCw,
+} from 'lucide-react'
 import type { Game, GameInput, HudState } from '@/game/engine'
 import { CHARACTERS, ISLANDS } from '@/game/fixtures'
 import { cosmeticsFor, selectCharacter, useInventory } from '@/game/inventory'
@@ -8,7 +19,13 @@ import { CharacterPreview } from '@/components/game/character-preview'
 import { TouchControls, useKeyboardMouse } from '@/components/game/controls'
 import { Shop } from '@/components/shop'
 import { WalletButton } from '@/components/wallet-button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/jugar')({
@@ -22,7 +39,15 @@ function PlayPage() {
   const [round, setRound] = useState(0)
 
   if (!started)
-    return <Lobby characterId={inv.character} onStart={() => setStarted(true)} />
+    return (
+      <Lobby
+        characterId={inv.character}
+        onStart={() => {
+          enterLandscape()
+          setStarted(true)
+        }}
+      />
+    )
   return (
     <Match
       key={round}
@@ -33,7 +58,28 @@ function PlayPage() {
   )
 }
 
-function Lobby({ characterId, onStart }: { characterId: string; onStart: () => void }) {
+/**
+ * On touch devices, go fullscreen and lock to landscape (Android Chrome only
+ * allows the lock while fullscreen). Browsers that refuse just keep the page as is.
+ */
+function enterLandscape() {
+  if (!matchMedia('(pointer: coarse)').matches) return
+  const orientation = screen.orientation as ScreenOrientation & {
+    lock?: (o: string) => Promise<void>
+  }
+  document.documentElement
+    .requestFullscreen?.({ navigationUI: 'hide' })
+    .then(() => orientation.lock?.('landscape'))
+    .catch(() => {})
+}
+
+function Lobby({
+  characterId,
+  onStart,
+}: {
+  characterId: string
+  onStart: () => void
+}) {
   const inv = useInventory()
   const sel = CHARACTERS.find((c) => c.id === characterId) ?? CHARACTERS[0]
   const [shopOpen, setShopOpen] = useState(false)
@@ -41,11 +87,17 @@ function Lobby({ characterId, onStart }: { characterId: string; onStart: () => v
     <div className="relative min-h-dvh overflow-hidden bg-[radial-gradient(ellipse_at_top,#2b1a3d,#0b0f1a_70%)]">
       <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4 py-4">
         <header className="flex items-center justify-between gap-2">
-          <Link to="/" className="flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground">
+          <Link
+            to="/"
+            className="flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground"
+          >
             <ArrowLeft className="size-4" /> Inicio
           </Link>
           <div className="flex items-center gap-2">
-            <button onClick={() => setShopOpen(true)} className="clip-btn flex items-center gap-2 bg-secondary px-4 py-2 text-sm font-bold">
+            <button
+              onClick={() => setShopOpen(true)}
+              className="clip-btn flex items-center gap-2 bg-secondary px-4 py-2 text-sm font-bold"
+            >
               <ShoppingCart className="size-4" /> Tienda
             </button>
             <WalletButton />
@@ -54,16 +106,25 @@ function Lobby({ characterId, onStart }: { characterId: string; onStart: () => v
 
         <div className="grid flex-1 items-center gap-6 py-4 md:grid-cols-[1fr_1.1fr]">
           <div className="relative h-[42vh] min-h-64 md:h-[70vh]">
-            <CharacterPreview characterId={sel.id} shirt={cosmeticsFor(inv).shirt} />
+            <CharacterPreview
+              characterId={sel.id}
+              shirt={cosmeticsFor(inv).shirt}
+            />
             <div className="pointer-events-none absolute bottom-2 left-0 right-0 text-center">
               <p className="font-display text-3xl">{sel.name}</p>
-              <p className="text-sm font-bold uppercase tracking-widest text-primary">{sel.role}</p>
+              <p className="text-sm font-bold uppercase tracking-widest text-primary">
+                {sel.role}
+              </p>
             </div>
           </div>
           <div className="space-y-5">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.3em] text-primary">Elige tu héroe</p>
-              <h1 className="font-display text-4xl md:text-5xl">Escuadrón Morles</h1>
+              <p className="text-xs font-bold uppercase tracking-[0.3em] text-primary">
+                Elige tu héroe
+              </p>
+              <h1 className="font-display text-4xl md:text-5xl">
+                Escuadrón Morles
+              </h1>
               <p className="mt-1 text-muted-foreground">{sel.bio}</p>
             </div>
             <div className="grid grid-cols-5 gap-2">
@@ -73,9 +134,13 @@ function Lobby({ characterId, onStart }: { characterId: string; onStart: () => v
                   onClick={() => selectCharacter(c.id)}
                   className={cn(
                     'flex aspect-[3/4] flex-col items-center justify-end overflow-hidden rounded-md border-2 p-1 text-[11px] font-bold leading-tight transition',
-                    c.id === sel.id ? 'border-primary bg-primary/15' : 'border-border bg-card hover:border-muted-foreground',
+                    c.id === sel.id
+                      ? 'border-primary bg-primary/15'
+                      : 'border-border bg-card hover:border-muted-foreground',
                   )}
-                  style={{ backgroundImage: `linear-gradient(to top, #0b0f1acc, transparent), linear-gradient(160deg, #${c.shirt.toString(16).padStart(6, '0')}, #${c.accent.toString(16).padStart(6, '0')}55)` }}
+                  style={{
+                    backgroundImage: `linear-gradient(to top, #0b0f1acc, transparent), linear-gradient(160deg, #${c.shirt.toString(16).padStart(6, '0')}, #${c.accent.toString(16).padStart(6, '0')}55)`,
+                  }}
                 >
                   <span className="truncate">{c.name.split(' ')[0]}</span>
                 </button>
@@ -83,8 +148,16 @@ function Lobby({ characterId, onStart }: { characterId: string; onStart: () => v
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-xs">
               {ISLANDS.slice(1).map((i) => (
-                <div key={i.id} className="rounded-md border border-border bg-card/70 p-2">
-                  <div className="mx-auto mb-1 size-3 rounded-full" style={{ background: `#${i.ground.toString(16).padStart(6, '0')}` }} />
+                <div
+                  key={i.id}
+                  className="rounded-md border border-border bg-card/70 p-2"
+                >
+                  <div
+                    className="mx-auto mb-1 size-3 rounded-full"
+                    style={{
+                      background: `#${i.ground.toString(16).padStart(6, '0')}`,
+                    }}
+                  />
                   {i.name}
                 </div>
               ))}
@@ -96,9 +169,11 @@ function Lobby({ characterId, onStart }: { characterId: string; onStart: () => v
               ¡JUGAR!
             </button>
             <p className="text-center text-xs text-muted-foreground">
-              PC: WASD mover · Shift correr · Clic disparar · Clic derecho apuntar · E subir/bajar del jeep · Espacio saltar
+              PC: WASD mover · Shift correr · Clic disparar · Clic derecho
+              apuntar · E subir/bajar del jeep · H botiquín · Espacio saltar
               <br />
-              Android: joystick izquierdo · arrastra a la derecha para mirar · botón FUEGO
+              Android (en horizontal): joystick izquierdo · arrastra a la
+              derecha para mirar · FUEGO · ✚ botiquín
             </p>
           </div>
         </div>
@@ -108,13 +183,26 @@ function Lobby({ characterId, onStart }: { characterId: string; onStart: () => v
   )
 }
 
-function ShopSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function ShopSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+}) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+      <SheetContent
+        side="right"
+        className="w-full overflow-y-auto sm:max-w-2xl"
+      >
         <SheetHeader>
-          <SheetTitle className="font-display text-2xl">Tienda Morles</SheetTitle>
-          <SheetDescription>Pago directo en BNB Smart Chain. Tu partida sigue mientras firmas.</SheetDescription>
+          <SheetTitle className="font-display text-2xl">
+            Tienda Morles
+          </SheetTitle>
+          <SheetDescription>
+            Pago con MLC en BNB Smart Chain. Tu partida sigue mientras firmas.
+          </SheetDescription>
           <WalletButton className="mt-2 self-start" />
         </SheetHeader>
         <div className="px-4 pb-6">
@@ -127,7 +215,15 @@ function ShopSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
 
 type Feed = { id: number; text: string; kind: string }
 
-function Match({ characterId, onRestart, onLobby }: { characterId: string; onRestart: () => void; onLobby: () => void }) {
+function Match({
+  characterId,
+  onRestart,
+  onLobby,
+}: {
+  characterId: string
+  onRestart: () => void
+  onLobby: () => void
+}) {
   const inv = useInventory()
   const mount = useRef<HTMLDivElement>(null)
   const game = useRef<Game | null>(null)
@@ -158,6 +254,7 @@ function Match({ characterId, onRestart, onLobby }: { characterId: string; onRes
         onHud: setHud,
         onEvent: (e) => {
           if (e.type === 'hit') setHitKey((k) => k + 1)
+          else if (e.type === 'heal' && e.text) push(e.text, 'heal')
           else if (e.type === 'damage') setDmgKey((k) => k + 1)
           else if (e.type === 'biome' && e.text) {
             setBanner(e.text)
@@ -191,7 +288,13 @@ function Match({ characterId, onRestart, onLobby }: { characterId: string; onRes
 
       {/* Crosshair + hit feedback */}
       <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
-        <Crosshair className={cn('size-7 text-white drop-shadow', hud?.reloading && 'animate-spin opacity-50')} strokeWidth={1.5} />
+        <Crosshair
+          className={cn(
+            'size-7 text-white drop-shadow',
+            hud?.reloading && 'animate-spin opacity-50',
+          )}
+          strokeWidth={1.5}
+        />
       </div>
       {hitKey > 0 && (
         <Plus
@@ -205,29 +308,65 @@ function Match({ characterId, onRestart, onLobby }: { characterId: string; onRes
         <div
           key={dmgKey}
           className="pointer-events-none absolute inset-0 z-20"
-          style={{ background: 'radial-gradient(ellipse at center, transparent 50%, rgba(220,0,0,0.55))', animation: 'damage-vignette 0.5s ease-out forwards' }}
+          style={{
+            background:
+              'radial-gradient(ellipse at center, transparent 50%, rgba(220,0,0,0.55))',
+            animation: 'damage-vignette 0.5s ease-out forwards',
+          }}
         />
       )}
 
       {/* Top HUD */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between p-3" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between p-3"
+        style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+      >
         <Minimap hud={hud} />
         <div className="flex gap-2">
-          <Pill icon={<Users className="size-4" />} label={`${hud?.alive ?? '–'}`} title="Vivos" />
-          <Pill icon={<Skull className="size-4" />} label={`${hud?.kills ?? 0}`} title="Bajas" />
+          <Pill
+            icon={<Users className="size-4" />}
+            label={`${hud?.alive ?? '–'}`}
+            title="Vivos"
+          />
+          <Pill
+            icon={<Skull className="size-4" />}
+            label={`${hud?.kills ?? 0}`}
+            title="Bajas"
+          />
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <button onClick={() => { document.exitPointerLock?.(); setShopOpen(true) }} className="flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-2 text-xs font-extrabold text-black shadow">
+          <button
+            onClick={() => {
+              document.exitPointerLock?.()
+              setShopOpen(true)
+            }}
+            className="flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-2 text-xs font-extrabold text-black shadow"
+          >
             <ShoppingCart className="size-4" /> TIENDA
           </button>
-          <button onClick={onLobby} className="rounded-md bg-black/50 px-3 py-1.5 text-xs font-bold text-white">Salir</button>
+          <button
+            onClick={onLobby}
+            className="rounded-md bg-black/50 px-3 py-1.5 text-xs font-bold text-white"
+          >
+            Salir
+          </button>
         </div>
       </div>
 
       {/* Kill feed */}
       <div className="pointer-events-none absolute right-3 top-28 z-30 flex flex-col items-end gap-1">
         {feed.map((f) => (
-          <div key={f.id} className={cn('rounded bg-black/60 px-3 py-1 text-sm font-bold', f.kind === 'kill' ? 'text-red-300' : f.kind === 'pickup' ? 'text-emerald-300' : 'text-white')}>
+          <div
+            key={f.id}
+            className={cn(
+              'rounded bg-black/60 px-3 py-1 text-sm font-bold',
+              f.kind === 'kill'
+                ? 'text-red-300'
+                : f.kind === 'pickup' || f.kind === 'heal'
+                  ? 'text-emerald-300'
+                  : 'text-white',
+            )}
+          >
             {f.text}
           </div>
         ))}
@@ -235,55 +374,126 @@ function Match({ characterId, onRestart, onLobby }: { characterId: string; onRes
 
       {banner && (
         <div className="pointer-events-none absolute inset-x-0 top-[22%] z-30 text-center">
-          <p className="text-xs font-bold uppercase tracking-[0.4em] text-white/70">Entrando a</p>
-          <p className="font-display text-4xl text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.7)] md:text-6xl">{banner}</p>
+          <p className="text-xs font-bold uppercase tracking-[0.4em] text-white/70">
+            Entrando a
+          </p>
+          <p className="font-display text-4xl text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.7)] md:text-6xl">
+            {banner}
+          </p>
         </div>
       )}
 
       {/* Bottom HUD */}
-      <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 w-[min(22rem,60vw)] -translate-x-1/2" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div
+        className="pointer-events-none absolute bottom-3 left-1/2 z-30 w-[min(22rem,60vw)] -translate-x-1/2"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
         <div className="mb-1 flex items-center justify-between text-xs font-bold text-white drop-shadow">
           <span className="flex items-center gap-1">
-            {hud?.inVehicle ? <Car className="size-3.5" /> : <Crosshair className="size-3.5" />}
+            {hud?.inVehicle ? (
+              <Car className="size-3.5" />
+            ) : (
+              <Crosshair className="size-3.5" />
+            )}
             {hud?.inVehicle ? `${hud.speed} km/h` : hud?.weapon}
           </span>
-          {!hud?.inVehicle && <span>{hud?.reloading ? 'RECARGANDO…' : `${hud?.ammo ?? 0} / ${hud?.mag ?? 0}`}</span>}
+          {!hud?.inVehicle && (
+            <span>
+              {hud?.reloading
+                ? 'RECARGANDO…'
+                : `${hud?.ammo ?? 0} / ${hud?.mag ?? 0}`}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Heart className="size-4 shrink-0 fill-red-500 text-red-500" />
           <div className="h-3 flex-1 overflow-hidden rounded-full bg-black/50 ring-1 ring-white/30">
-            <div className={cn('h-full transition-all', hpPct > 40 ? 'bg-emerald-400' : 'bg-red-500')} style={{ width: `${hpPct}%` }} />
+            <div
+              className={cn(
+                'h-full transition-all',
+                hpPct > 40 ? 'bg-emerald-400' : 'bg-red-500',
+              )}
+              style={{ width: `${hpPct}%` }}
+            />
           </div>
-          <span className="w-8 text-right text-xs font-bold text-white">{hpPct}</span>
+          <span className="w-8 text-right text-xs font-bold text-white">
+            {hpPct}
+          </span>
+          <span
+            className="flex items-center gap-0.5 rounded bg-black/50 px-1.5 text-xs font-bold text-emerald-300"
+            title="Botiquines"
+          >
+            <Cross className="size-3.5 fill-current" /> {hud?.medkits ?? 0}
+          </span>
         </div>
+        {!!hud?.healing && (
+          <div className="mt-1.5">
+            <p className="mb-0.5 text-center text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              Curando…
+            </p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-black/50">
+              <div
+                className="h-full bg-emerald-400"
+                style={{ width: `${Math.round(hud.healing * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
+
+      {touch && <RotateHint />}
 
       {!touch && hud?.canEnter && (
         <div className="pointer-events-none absolute bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-md bg-black/60 px-4 py-2 text-sm font-bold text-white">
-          Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd> para subir al jeep
+          Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd> para
+          subir al jeep
         </div>
       )}
 
-      {touch && input && !hud?.over && <TouchControls input={input} canEnter={!!hud?.canEnter} inVehicle={!!hud?.inVehicle} />}
+      {touch && input && !hud?.over && (
+        <TouchControls
+          input={input}
+          canEnter={!!hud?.canEnter}
+          inVehicle={!!hud?.inVehicle}
+          medkits={hud?.medkits ?? 0}
+          healing={hud?.healing ?? 0}
+        />
+      )}
 
       {!touch && !hud?.over && input && (
-        <p className="pointer-events-none absolute bottom-3 left-3 z-30 text-xs text-white/60">Haz clic para controlar la cámara · Esc para liberar el ratón</p>
+        <p className="pointer-events-none absolute bottom-3 left-3 z-30 text-xs text-white/60">
+          Haz clic para controlar la cámara · Esc para liberar el ratón
+        </p>
       )}
 
       {hud?.over && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm">
           <div className="w-full max-w-md text-center">
-            <p className={cn('font-display text-5xl md:text-7xl', hud.over === 'win' ? 'text-amber-300' : 'text-red-400')}>
+            <p
+              className={cn(
+                'font-display text-5xl md:text-7xl',
+                hud.over === 'win' ? 'text-amber-300' : 'text-red-400',
+              )}
+            >
               {hud.over === 'win' ? '¡VICTORIA MORLES!' : 'ELIMINADO'}
             </p>
             <p className="mt-2 text-lg text-white/80">
-              {hud.kills} bajas · {hud.over === 'win' ? 'Último en pie' : `Quedaban ${hud.alive} jugadores`}
+              {hud.kills} bajas ·{' '}
+              {hud.over === 'win'
+                ? 'Último en pie'
+                : `Quedaban ${hud.alive} jugadores`}
             </p>
             <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-              <button onClick={onRestart} className="clip-btn bg-gradient-to-r from-orange-500 to-amber-400 px-8 py-3 font-display text-lg text-black">
+              <button
+                onClick={onRestart}
+                className="clip-btn bg-gradient-to-r from-orange-500 to-amber-400 px-8 py-3 font-display text-lg text-black"
+              >
                 Jugar de nuevo
               </button>
-              <button onClick={() => setShopOpen(true)} className="clip-btn bg-secondary px-8 py-3 font-display text-lg">
+              <button
+                onClick={() => setShopOpen(true)}
+                className="clip-btn bg-secondary px-8 py-3 font-display text-lg"
+              >
                 Tienda
               </button>
             </div>
@@ -296,9 +506,46 @@ function Match({ characterId, onRestart, onLobby }: { characterId: string; onRes
   )
 }
 
-function Pill({ icon, label, title }: { icon: React.ReactNode; label: string; title: string }) {
+/** Android: suggests landscape while the phone is held upright. Dismissible, never blocks play. */
+function RotateHint() {
+  const [portrait, setPortrait] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  useEffect(() => {
+    const mq = matchMedia('(orientation: portrait)')
+    const sync = () => setPortrait(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+  if (!portrait || dismissed) return null
   return (
-    <div className="flex items-center gap-1.5 rounded-md bg-black/55 px-3 py-1.5 text-sm font-bold text-white" title={title}>
+    <button
+      onClick={() => setDismissed(true)}
+      className="absolute inset-x-4 top-1/3 z-40 flex items-center gap-3 rounded-lg bg-black/75 p-4 text-left text-sm text-white"
+    >
+      <RotateCw className="size-8 shrink-0 text-primary motion-safe:animate-spin motion-safe:[animation-duration:3s]" />
+      <span>
+        <span className="block font-display text-base">Gira tu teléfono</span>
+        Se juega mejor en horizontal. Toca para cerrar.
+      </span>
+    </button>
+  )
+}
+
+function Pill({
+  icon,
+  label,
+  title,
+}: {
+  icon: React.ReactNode
+  label: string
+  title: string
+}) {
+  return (
+    <div
+      className="flex items-center gap-1.5 rounded-md bg-black/55 px-3 py-1.5 text-sm font-bold text-white"
+      title={title}
+    >
       {icon}
       {label}
     </div>
@@ -315,20 +562,49 @@ function Minimap({ hud }: { hud: HudState | null }) {
   const scale = size / (MAP.maxX - MAP.minX)
   return (
     <div className="flex flex-col gap-1">
-      <svg width={size} height={size} className="rounded-md bg-sky-900/70 ring-1 ring-white/30" style={{ transform: 'scaleX(-1)' }}>
+      <svg
+        width={size}
+        height={size}
+        className="rounded-md bg-sky-900/70 ring-1 ring-white/30"
+        style={{ transform: 'scaleX(-1)' }}
+      >
         {ISLANDS.slice(1).map((i) => (
-          <line key={i.id} x1={sx(0)} y1={sz(0)} x2={sx(i.center[0])} y2={sz(i.center[1])} stroke="#8b5a2b" strokeWidth={2} />
+          <line
+            key={i.id}
+            x1={sx(0)}
+            y1={sz(0)}
+            x2={sx(i.center[0])}
+            y2={sz(i.center[1])}
+            stroke="#8b5a2b"
+            strokeWidth={2}
+          />
         ))}
         {ISLANDS.map((i) => (
-          <circle key={i.id} cx={sx(i.center[0])} cy={sz(i.center[1])} r={i.radius * scale} fill={`#${i.ground.toString(16).padStart(6, '0')}`} opacity={0.9} />
+          <circle
+            key={i.id}
+            cx={sx(i.center[0])}
+            cy={sz(i.center[1])}
+            r={i.radius * scale}
+            fill={`#${i.ground.toString(16).padStart(6, '0')}`}
+            opacity={0.9}
+          />
         ))}
         {hud && (
-          <g transform={`translate(${sx(hud.x)} ${sz(hud.z)}) rotate(${(-hud.yaw * 180) / Math.PI + 180})`}>
-            <path d="M0 -6 L4 4 L0 2 L-4 4 Z" fill="#ff6a00" stroke="white" strokeWidth={1} />
+          <g
+            transform={`translate(${sx(hud.x)} ${sz(hud.z)}) rotate(${(-hud.yaw * 180) / Math.PI + 180})`}
+          >
+            <path
+              d="M0 -6 L4 4 L0 2 L-4 4 Z"
+              fill="#ff6a00"
+              stroke="white"
+              strokeWidth={1}
+            />
           </g>
         )}
       </svg>
-      <span className="rounded bg-black/55 px-2 py-0.5 text-center text-[11px] font-bold text-white">{hud?.biome ?? '…'}</span>
+      <span className="rounded bg-black/55 px-2 py-0.5 text-center text-[11px] font-bold text-white">
+        {hud?.biome ?? '…'}
+      </span>
     </div>
   )
 }

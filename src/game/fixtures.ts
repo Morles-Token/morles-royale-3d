@@ -76,6 +76,66 @@ export const CHARACTERS: CharacterDef[] = [
     accent: 0xfacc15,
     speed: 1,
   },
+  {
+    id: 'nova',
+    name: 'Nova Steel',
+    role: 'Médica',
+    bio: 'Cura un 25% más rápido con cada botiquín que usa.',
+    skin: 0xd8a47f,
+    shirt: 0xf8fafc,
+    pants: 0x334155,
+    hair: 0x0f172a,
+    accent: 0xef4444,
+    speed: 1.02,
+  },
+  {
+    id: 'tito',
+    name: 'Tito "Turbo"',
+    role: 'Piloto',
+    bio: 'Mecánico de Dunas Rojas. Ningún jeep se le resiste.',
+    skin: 0xa16207,
+    shirt: 0xeab308,
+    pants: 0x1c1917,
+    hair: 0x1c1917,
+    accent: 0x0f172a,
+    speed: 1.04,
+  },
+  {
+    id: 'sombra',
+    name: 'Sombra',
+    role: 'Infiltrada',
+    bio: 'Llegó de Ciudad Neón sin nombre. Sólo deja un brillo rosa.',
+    skin: 0xe8c4a8,
+    shirt: 0x18181b,
+    pants: 0x18181b,
+    hair: 0xec4899,
+    accent: 0xec4899,
+    speed: 1.1,
+  },
+  {
+    id: 'oso',
+    name: 'Oso Polar',
+    role: 'Defensor',
+    bio: 'Guardián de Picos Helados. Aguanta el frío y las balas.',
+    skin: 0xf5d0b0,
+    shirt: 0x475569,
+    pants: 0xcbd5e1,
+    hair: 0xa8a29e,
+    accent: 0x38bdf8,
+    speed: 0.92,
+  },
+  {
+    id: 'jade',
+    name: 'Jade Rayo',
+    role: 'Duelista',
+    bio: 'Campeona de la arena. Dispara primero, pregunta nunca.',
+    skin: 0x6b4226,
+    shirt: 0x10b981,
+    pants: 0x064e3b,
+    hair: 0xfacc15,
+    accent: 0xfde047,
+    speed: 1.06,
+  },
 ]
 
 export type BiomeId = 'snow' | 'desert' | 'urban' | 'tropical'
@@ -145,6 +205,10 @@ export const ISLANDS: IslandDef[] = [
   },
 ]
 
+export type ShopCategory = 'skin' | 'arma' | 'vehiculo'
+
+export const MEDKIT = { heal: 50, useTime: 2.2, max: 3 }
+
 export type WeaponDef = {
   id: string
   name: string
@@ -158,14 +222,62 @@ export type WeaponDef = {
 }
 
 export const WEAPONS: WeaponDef[] = [
-  { id: 'pistol', name: 'Pistola M9', damage: 14, fireRate: 3, range: 60, spread: 0.02, recoil: 0.5, color: 0x333333, mag: 12 },
-  { id: 'smg', name: 'SMG Vortex', damage: 9, fireRate: 11, range: 45, spread: 0.05, recoil: 0.35, color: 0x1e3a8a, mag: 30 },
-  { id: 'ar', name: 'Rifle AK-M', damage: 18, fireRate: 7, range: 80, spread: 0.03, recoil: 0.7, color: 0x7c4a1e, mag: 30 },
-  { id: 'shotgun', name: 'Escopeta M1887', damage: 45, fireRate: 1.2, range: 22, spread: 0.08, recoil: 1.4, color: 0x52341c, mag: 6 },
-  { id: 'sniper', name: 'Sniper AWM', damage: 85, fireRate: 0.8, range: 160, spread: 0.002, recoil: 1.8, color: 0x14532d, mag: 5 },
+  {
+    id: 'pistol',
+    name: 'Pistola M9',
+    damage: 14,
+    fireRate: 3,
+    range: 60,
+    spread: 0.02,
+    recoil: 0.5,
+    color: 0x333333,
+    mag: 12,
+  },
+  {
+    id: 'smg',
+    name: 'SMG Vortex',
+    damage: 9,
+    fireRate: 11,
+    range: 45,
+    spread: 0.05,
+    recoil: 0.35,
+    color: 0x1e3a8a,
+    mag: 30,
+  },
+  {
+    id: 'ar',
+    name: 'Rifle AK-M',
+    damage: 18,
+    fireRate: 7,
+    range: 80,
+    spread: 0.03,
+    recoil: 0.7,
+    color: 0x7c4a1e,
+    mag: 30,
+  },
+  {
+    id: 'shotgun',
+    name: 'Escopeta M1887',
+    damage: 45,
+    fireRate: 1.2,
+    range: 22,
+    spread: 0.08,
+    recoil: 1.4,
+    color: 0x52341c,
+    mag: 6,
+  },
+  {
+    id: 'sniper',
+    name: 'Sniper AWM',
+    damage: 85,
+    fireRate: 0.8,
+    range: 160,
+    spread: 0.002,
+    recoil: 1.8,
+    color: 0x14532d,
+    mag: 5,
+  },
 ]
-
-export type ShopCategory = 'skin' | 'arma' | 'vehiculo'
 
 export type ShopItem = {
   id: string
@@ -176,17 +288,100 @@ export type ShopItem = {
   color: string
 }
 
-export const PRICE_BNB = '0.002'
-export const PAYMENT_ADDRESS = '0x49ca95109188b814139ccf7E17aB3CB0D808a679'
+// Purchases are paid in MLC (BEP20 on BNB Smart Chain). Each category's revenue
+// goes to its own wallet.
+export const MLC_TOKEN = {
+  address: '0x1283abdaedf2a556ef3fd98409b55efa725fb071',
+  symbol: 'MLC',
+  bscscan:
+    'https://bscscan.com/token/0x1283abdaedf2a556ef3fd98409b55efa725fb071',
+}
+
+export const PRICE_MLC = '15'
+
+export const CATEGORY_WALLETS: Record<ShopCategory, string> = {
+  skin: '0xb3Ff1a174fCF9d3382dA198BF2AD669268D92CE6',
+  arma: '0x49ca95109188b814139ccf7E17aB3CB0D808a679',
+  vehiculo: '0x2E863141EEad2c0EBF228A08A09F04Ceba5819a2',
+}
+
+export const CATEGORY_LABELS: Record<ShopCategory, string> = {
+  skin: 'Skins',
+  arma: 'Armas',
+  vehiculo: 'Vehículos',
+}
 
 export const SHOP_ITEMS: ShopItem[] = [
-  { id: 'skin-dragon', name: 'Traje Dragón Dorado', category: 'skin', description: 'Armadura de escamas doradas con estela de fuego.', rarity: 'Mítico', color: '#f59e0b' },
-  { id: 'skin-cyber', name: 'Cyber Ninja', category: 'skin', description: 'Visor neón y chaqueta reactiva a disparos.', rarity: 'Legendario', color: '#06b6d4' },
-  { id: 'skin-ice', name: 'Reina del Hielo', category: 'skin', description: 'Edición limitada de Picos Helados.', rarity: 'Épico', color: '#93c5fd' },
-  { id: 'arma-ak-fuego', name: 'AK-M Llama Eterna', category: 'arma', description: 'Balas trazadoras rojas y +5% de daño visual.', rarity: 'Legendario', color: '#ef4444' },
-  { id: 'arma-awm-oro', name: 'AWM Oro Puro', category: 'arma', description: 'Mira dorada con efecto de impacto brillante.', rarity: 'Mítico', color: '#eab308' },
-  { id: 'arma-smg-toxic', name: 'SMG Tóxica', category: 'arma', description: 'Camuflaje ácido animado.', rarity: 'Épico', color: '#84cc16' },
-  { id: 'vehiculo-jeep-tigre', name: 'Jeep Tigre', category: 'vehiculo', description: 'Jeep 4x4 con pintura de tigre y bocina rugido.', rarity: 'Legendario', color: '#f97316' },
-  { id: 'vehiculo-buggy-neon', name: 'Buggy Neón', category: 'vehiculo', description: 'Buggy ligero con luces de Ciudad Neón.', rarity: 'Épico', color: '#d946ef' },
-  { id: 'vehiculo-monster', name: 'Monster Truck BNB', category: 'vehiculo', description: 'Ruedas gigantes y emblema BNB.', rarity: 'Mítico', color: '#facc15' },
+  {
+    id: 'skin-dragon',
+    name: 'Traje Dragón Dorado',
+    category: 'skin',
+    description: 'Armadura de escamas doradas con estela de fuego.',
+    rarity: 'Mítico',
+    color: '#f59e0b',
+  },
+  {
+    id: 'skin-cyber',
+    name: 'Cyber Ninja',
+    category: 'skin',
+    description: 'Visor neón y chaqueta reactiva a disparos.',
+    rarity: 'Legendario',
+    color: '#06b6d4',
+  },
+  {
+    id: 'skin-ice',
+    name: 'Reina del Hielo',
+    category: 'skin',
+    description: 'Edición limitada de Picos Helados.',
+    rarity: 'Épico',
+    color: '#93c5fd',
+  },
+  {
+    id: 'arma-ak-fuego',
+    name: 'AK-M Llama Eterna',
+    category: 'arma',
+    description: 'Balas trazadoras rojas y +5% de daño visual.',
+    rarity: 'Legendario',
+    color: '#ef4444',
+  },
+  {
+    id: 'arma-awm-oro',
+    name: 'AWM Oro Puro',
+    category: 'arma',
+    description: 'Mira dorada con efecto de impacto brillante.',
+    rarity: 'Mítico',
+    color: '#eab308',
+  },
+  {
+    id: 'arma-smg-toxic',
+    name: 'SMG Tóxica',
+    category: 'arma',
+    description: 'Camuflaje ácido animado.',
+    rarity: 'Épico',
+    color: '#84cc16',
+  },
+  {
+    id: 'vehiculo-jeep-tigre',
+    name: 'Jeep Tigre',
+    category: 'vehiculo',
+    description: 'Jeep 4x4 con pintura de tigre y bocina rugido.',
+    rarity: 'Legendario',
+    color: '#f97316',
+  },
+  {
+    id: 'vehiculo-buggy-neon',
+    name: 'Buggy Neón',
+    category: 'vehiculo',
+    description: 'Buggy ligero con luces de Ciudad Neón.',
+    rarity: 'Épico',
+    color: '#d946ef',
+  },
+  {
+    id: 'vehiculo-monster',
+    name: 'Monster Truck BNB',
+    category: 'vehiculo',
+    description: 'Ruedas gigantes y emblema BNB.',
+    rarity: 'Mítico',
+    color: '#facc15',
+  },
 ]

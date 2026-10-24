@@ -104,7 +104,11 @@ export class Humanoid {
     leg(this.legR, this.kneeR, 0.14)
 
     // Rifle held at chest height, attached to the torso so it follows aim.
-    const gunM = new THREE.MeshStandardMaterial({ color: gunColor, roughness: 0.4, metalness: 0.5 })
+    const gunM = new THREE.MeshStandardMaterial({
+      color: gunColor,
+      roughness: 0.4,
+      metalness: 0.5,
+    })
     const g1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.7), gunM)
     const g2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), gunM)
     g2.position.set(0, -0.12, -0.1)
@@ -119,7 +123,8 @@ export class Humanoid {
 
   setGunColor(c: number) {
     this.gun.children.forEach((m) => {
-      if (m instanceof THREE.Mesh) (m.material as THREE.MeshStandardMaterial).color.setHex(c)
+      if (m instanceof THREE.Mesh)
+        (m.material as THREE.MeshStandardMaterial).color.setHex(c)
     })
   }
 
@@ -150,31 +155,52 @@ export class Humanoid {
     if (moving) this.phase += dt * rate * Math.max(0.6, speed)
     const amp = running ? 0.95 : moving ? 0.55 : 0
     const s = Math.sin(this.phase)
-    const lerp = (cur: number, target: number) => cur + (target - cur) * Math.min(1, dt * 14)
+    const lerp = (cur: number, target: number) =>
+      cur + (target - cur) * Math.min(1, dt * 14)
 
     this.legL.rotation.x = lerp(this.legL.rotation.x, s * amp)
     this.legR.rotation.x = lerp(this.legR.rotation.x, -s * amp)
-    this.kneeL.rotation.x = lerp(this.kneeL.rotation.x, Math.max(0, -s) * amp * 1.2)
-    this.kneeR.rotation.x = lerp(this.kneeR.rotation.x, Math.max(0, s) * amp * 1.2)
-    this.hips.position.y = 0.95 + (moving ? Math.abs(Math.cos(this.phase)) * (running ? 0.08 : 0.04) : 0)
-    this.torso.rotation.x = lerp(this.torso.rotation.x, running && !this.aiming ? 0.22 : 0.05)
+    this.kneeL.rotation.x = lerp(
+      this.kneeL.rotation.x,
+      Math.max(0, -s) * amp * 1.2,
+    )
+    this.kneeR.rotation.x = lerp(
+      this.kneeR.rotation.x,
+      Math.max(0, s) * amp * 1.2,
+    )
+    this.hips.position.y =
+      0.95 +
+      (moving ? Math.abs(Math.cos(this.phase)) * (running ? 0.08 : 0.04) : 0)
+    this.torso.rotation.x = lerp(
+      this.torso.rotation.x,
+      running && !this.aiming ? 0.22 : 0.05,
+    )
 
     // Arms: two-hand rifle hold; running without aiming swings the gun low.
     const holdX = this.aiming || !running ? -1.35 : -0.6 + s * 0.2
-    this.armR.rotation.x = lerp(this.armR.rotation.x, holdX - this.recoilT * 0.35)
-    this.armL.rotation.x = lerp(this.armL.rotation.x, holdX - 0.1 - this.recoilT * 0.25)
+    this.armR.rotation.x = lerp(
+      this.armR.rotation.x,
+      holdX - this.recoilT * 0.35,
+    )
+    this.armL.rotation.x = lerp(
+      this.armL.rotation.x,
+      holdX - 0.1 - this.recoilT * 0.25,
+    )
     this.armL.rotation.z = lerp(this.armL.rotation.z, -0.45)
     this.armR.rotation.z = lerp(this.armR.rotation.z, 0.1)
     this.foreR.rotation.x = lerp(this.foreR.rotation.x, -0.3)
     this.gun.position.z = 0.32 - this.recoilT * 0.14
-    this.gun.rotation.x = -this.recoilT * 0.25 + (running && !this.aiming ? 0.5 : 0)
+    this.gun.rotation.x =
+      -this.recoilT * 0.25 + (running && !this.aiming ? 0.5 : 0)
     this.head.rotation.x = -this.recoilT * 0.08
 
     // Hit reaction: torso snaps back and twists, materials flash red.
     const h = this.hitT
     this.torso.rotation.z = h * 0.35 * this.hitDir
     this.body.rotation.x = -h * 0.25
-    this.materials.forEach((m, i) => m.color.copy(this.baseColors[i]).lerp(new THREE.Color(0xff2020), h * 0.8))
+    this.materials.forEach((m, i) =>
+      m.color.copy(this.baseColors[i]).lerp(new THREE.Color(0xff2020), h * 0.8),
+    )
     if (this.state === 'drive') {
       this.legL.rotation.x = this.legR.rotation.x = -1.5
       this.kneeL.rotation.x = this.kneeR.rotation.x = 1.5

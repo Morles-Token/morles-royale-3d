@@ -2,7 +2,13 @@ import { useEffect, useRef } from 'react'
 import { CHARACTERS } from '@/game/fixtures'
 
 /** Small rotating 3D preview of a character, cycling idle → walk → run. */
-export function CharacterPreview({ characterId, shirt }: { characterId: string; shirt?: number }) {
+export function CharacterPreview({
+  characterId,
+  shirt,
+}: {
+  characterId: string
+  shirt?: number
+}) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -20,7 +26,12 @@ export function CharacterPreview({ characterId, shirt }: { characterId: string; 
       renderer.outputColorSpace = THREE.SRGBColorSpace
       el.appendChild(renderer.domElement)
       const scene = new THREE.Scene()
-      const cam = new THREE.PerspectiveCamera(35, el.clientWidth / el.clientHeight, 0.1, 50)
+      const cam = new THREE.PerspectiveCamera(
+        35,
+        el.clientWidth / el.clientHeight,
+        0.1,
+        50,
+      )
       cam.position.set(0, 1.4, 5)
       cam.lookAt(0, 1, 0)
       scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.6))
@@ -32,19 +43,24 @@ export function CharacterPreview({ characterId, shirt }: { characterId: string; 
       const base = CHARACTERS.find((c) => c.id === characterId) ?? CHARACTERS[0]
       const h = new Humanoid(shirt ? { ...base, shirt } : base)
       scene.add(h.root)
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.1, 0.1, 40), new THREE.MeshStandardMaterial({ color: 0xff6a00, emissive: 0x7a2e00 }))
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(1, 1.1, 0.1, 40),
+        new THREE.MeshStandardMaterial({ color: 0xff6a00, emissive: 0x7a2e00 }),
+      )
       disc.position.y = -0.05
       scene.add(disc)
-      const clock = new THREE.Clock()
+      const timer = new THREE.Timer()
       let t = 0
       const loop = () => {
         raf = requestAnimationFrame(loop)
-        const dt = clock.getDelta()
+        timer.update()
+        const dt = timer.getDelta()
         t += dt
         const phase = Math.floor(t / 2.5) % 4
         h.state = phase === 1 ? 'walk' : phase === 2 ? 'run' : 'idle'
         h.aiming = phase === 3
-        if (phase === 3 && Math.floor(t * 4) !== Math.floor((t - dt) * 4)) h.recoil(1)
+        if (phase === 3 && Math.floor(t * 4) !== Math.floor((t - dt) * 4))
+          h.recoil(1)
         h.root.rotation.y = phase === 3 ? 0.4 : t * 0.6
         h.update(dt, 1)
         renderer.render(scene, cam)

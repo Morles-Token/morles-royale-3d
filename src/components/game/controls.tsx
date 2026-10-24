@@ -6,6 +6,8 @@ type Props = {
   input: GameInput
   canEnter: boolean
   inVehicle: boolean
+  medkits: number
+  healing: number
 }
 
 const JOY_R = 56
@@ -14,8 +16,19 @@ const JOY_R = 56
  * Android-first touch layout (Free Fire style): floating joystick on the left half,
  * drag-to-look on the right half, and a fire button that also lets you aim while held.
  */
-export function TouchControls({ input, canEnter, inVehicle }: Props) {
-  const [joy, setJoy] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null)
+export function TouchControls({
+  input,
+  canEnter,
+  inVehicle,
+  medkits,
+  healing,
+}: Props) {
+  const [joy, setJoy] = useState<{
+    x: number
+    y: number
+    dx: number
+    dy: number
+  } | null>(null)
   const joyId = useRef<number | null>(null)
   const looks = useRef(new Map<number, { x: number; y: number }>())
 
@@ -105,8 +118,14 @@ export function TouchControls({ input, canEnter, inVehicle }: Props) {
       onPointerCancel={onUp}
     >
       {joy ? (
-        <div className="pointer-events-none absolute" style={{ left: joy.x - JOY_R, top: joy.y - JOY_R }}>
-          <div className="size-28 rounded-full border-2 border-white/40 bg-white/10" style={{ width: JOY_R * 2, height: JOY_R * 2 }} />
+        <div
+          className="pointer-events-none absolute"
+          style={{ left: joy.x - JOY_R, top: joy.y - JOY_R }}
+        >
+          <div
+            className="size-28 rounded-full border-2 border-white/40 bg-white/10"
+            style={{ width: JOY_R * 2, height: JOY_R * 2 }}
+          />
           <div
             className="absolute size-12 rounded-full bg-white/70 shadow-lg"
             style={{ left: JOY_R - 24 + joy.dx, top: JOY_R - 24 + joy.dy }}
@@ -118,7 +137,10 @@ export function TouchControls({ input, canEnter, inVehicle }: Props) {
         </div>
       )}
 
-      <div className="pointer-events-none absolute bottom-6 right-4 h-56 w-60" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div
+        className="pointer-events-none absolute bottom-6 right-4 h-56 w-60"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
         <button
           {...hold('fire')}
           className="pointer-events-auto absolute bottom-6 right-4 flex size-24 items-center justify-center rounded-full border-4 border-white/50 bg-red-500/70 font-display text-sm text-white shadow-xl active:scale-95 active:bg-red-600/90"
@@ -141,6 +163,24 @@ export function TouchControls({ input, canEnter, inVehicle }: Props) {
         >
           SALTO
         </button>
+        <button
+          {...tap(() => (input.heal = true))}
+          disabled={medkits === 0 && healing === 0}
+          className={cn(
+            'pointer-events-auto absolute bottom-24 right-32 flex size-14 flex-col items-center justify-center rounded-full border-2 border-white/50 text-[10px] font-bold leading-tight text-white disabled:opacity-40',
+            healing > 0
+              ? 'bg-emerald-500/80'
+              : 'bg-black/40 active:bg-white/30',
+          )}
+          aria-label={
+            healing > 0
+              ? 'Cancelar curación'
+              : `Usar botiquín, te quedan ${medkits}`
+          }
+        >
+          <span className="text-base leading-none">✚</span>
+          {healing > 0 ? 'STOP' : `×${medkits}`}
+        </button>
       </div>
 
       {(canEnter || inVehicle) && (
@@ -156,19 +196,28 @@ export function TouchControls({ input, canEnter, inVehicle }: Props) {
 }
 
 /** Desktop: WASD + mouse with pointer lock. */
-export function useKeyboardMouse(input: GameInput, target: HTMLElement | null, enabled: boolean) {
+export function useKeyboardMouse(
+  input: GameInput,
+  target: HTMLElement | null,
+  enabled: boolean,
+) {
   useEffect(() => {
     if (!target || !enabled) return
     const keys = new Set<string>()
     const sync = () => {
-      input.moveY = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
-      input.moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
+      input.moveY =
+        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
+      input.moveX =
+        (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+        (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
       input.run = keys.has('ShiftLeft') || keys.has('ShiftRight')
     }
     const kd = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return
       if (e.code === 'Space') input.jump = true
       if (e.code === 'KeyE' || e.code === 'KeyF') input.interact = true
+      if (e.code === 'KeyH' || e.code === 'Digit4') input.heal = true
       keys.add(e.code)
       sync()
     }

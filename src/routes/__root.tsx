@@ -7,7 +7,8 @@ import { NotFoundPage } from '@/components/error-pages'
 import '../styles.css'
 
 const siteName = 'Morles Royale 3D'
-const siteDescription = 'Battle royale 3D en tu navegador: 3 islas, vehículos, armas y tienda Web3 en BNB Smart Chain.'
+const siteDescription =
+  'Battle royale 3D en tu navegador: 3 islas, vehículos, armas y tienda Web3 con token MLC en BNB Smart Chain.'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -17,7 +18,8 @@ export const Route = createRootRoute({
       },
       {
         name: 'viewport',
-        content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover',
+        content:
+          'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover',
       },
       {
         title: siteName,
