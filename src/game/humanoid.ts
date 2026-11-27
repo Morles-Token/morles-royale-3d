@@ -13,12 +13,15 @@ export class Humanoid {
   private armL = new THREE.Group()
   private armR = new THREE.Group()
   private foreR = new THREE.Group()
+  private handR = new THREE.Group()
   private legL = new THREE.Group()
   private legR = new THREE.Group()
   private kneeL = new THREE.Group()
   private kneeR = new THREE.Group()
   gun = new THREE.Group()
   muzzle = new THREE.Object3D()
+  private gunBody!: THREE.Mesh
+  private gunTip!: THREE.Mesh
   private materials: THREE.MeshStandardMaterial[] = []
   private baseColors: THREE.Color[] = []
 
@@ -89,6 +92,9 @@ export class Humanoid {
     this.armL.add(foreL)
     this.foreR.position.y = -0.32
     this.foreR.add(box(0.14, 0.3, 0.14, skin, -0.14))
+    this.handR.position.set(0, -0.31, 0.02)
+    this.handR.add(box(0.14, 0.12, 0.14, skin, -0.03))
+    this.foreR.add(this.handR)
     this.armR.add(this.foreR)
 
     const leg = (g: THREE.Group, k: THREE.Group, x: number) => {
@@ -114,11 +120,13 @@ export class Humanoid {
     g2.position.set(0, -0.12, -0.1)
     const g3 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), gunM)
     g3.position.set(0, 0.02, 0.48)
+    this.gunBody = g1
+    this.gunTip = g3
     this.gun.add(g1, g2, g3)
     this.muzzle.position.set(0, 0.02, 0.65)
     this.gun.add(this.muzzle)
-    this.gun.position.set(0.18, 0.38, 0.32)
-    this.torso.add(this.gun)
+    this.handR.attach(this.gun)
+    this.gun.position.set(-0.02, 0.04, 0.22)
   }
 
   setGunColor(c: number) {
@@ -126,6 +134,24 @@ export class Humanoid {
       if (m instanceof THREE.Mesh)
         (m.material as THREE.MeshStandardMaterial).color.setHex(c)
     })
+  }
+
+  /** Reshape the rifle so it roughly matches the equipped weapon. */
+  setGunProfile(weaponId: string) {
+    const len =
+      weaponId === 'sniper'
+        ? 1.6
+        : weaponId === 'shotgun'
+          ? 1.3
+          : weaponId === 'smg'
+            ? 0.8
+            : weaponId === 'pistol'
+              ? 0.62
+              : 1
+    this.gunBody.scale.z = len
+    this.gunTip.scale.z = len
+    this.gunTip.position.z = 0.48 * len
+    this.muzzle.position.z = 0.65 * len
   }
 
   recoil(strength = 1) {
@@ -189,9 +215,11 @@ export class Humanoid {
     this.armL.rotation.z = lerp(this.armL.rotation.z, -0.45)
     this.armR.rotation.z = lerp(this.armR.rotation.z, 0.1)
     this.foreR.rotation.x = lerp(this.foreR.rotation.x, -0.3)
-    this.gun.position.z = 0.32 - this.recoilT * 0.14
+    // Keep the rifle pointed forward (local +Z). The arm chain pitches the
+    // hand nearly 90°, so cancel the accumulated arm/forearm pitch or the
+    // muzzle ends up aimed at the sky. Recoil kicks it up briefly.
     this.gun.rotation.x =
-      -this.recoilT * 0.25 + (running && !this.aiming ? 0.5 : 0)
+      -(this.armR.rotation.x + this.foreR.rotation.x) - this.recoilT * 0.25
     this.head.rotation.x = -this.recoilT * 0.08
 
     // Hit reaction: torso snaps back and twists, materials flash red.

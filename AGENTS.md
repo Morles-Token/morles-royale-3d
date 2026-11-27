@@ -8,9 +8,10 @@ This document describes the project for developers and AI agents working on this
 
 ### Game architecture
 
-- `src/game/fixtures.ts`: all static data (10 characters, 4 islands/biomes, weapons, medkit tuning, shop catalogue, MLC token, price and per-category payment wallets). It's the single source of truth; the shop catalogue moves to Netlify Database in milestone 2.
+- `src/game/fixtures.ts`: all static data (5 playable characters, 5 reserved in `LOCKED_CHARACTERS`, 4 islands/biomes, weapons, medkit tuning, shop catalogue, MLC token, price and per-category payment wallets). It's the single source of truth; the shop catalogue moves to Netlify Database in milestone 2.
 - `src/game/humanoid.ts`: procedural humanoid built from pivoted boxes. Animations (idle/walk/run/drive/dead, recoil, hit reaction) are pure rotations calculated in `update(dt)`. There are no GLTF files.
 - `src/game/engine.ts`: `Game` class. It builds the world (islands, bridges, buildings, props, jeeps, loot, bots), runs the loop, handles input through the mutable `game.input` object, and reports state through `onHud` (10 Hz) and `onEvent`. Collision is XZ AABBs against buildings; "land" means inside an island's radius or on a bridge.
+- `src/game/audio.ts`: shared Web Audio context. `unlockAudio()` must run inside a user gesture (click/tap/key press) so browsers allow sound; the engine reuses that context for all effects.
 - `src/game/inventory.ts`: inventory in localStorage exposed with `useSyncExternalStore` (`useInventory`). Replace the implementation, not the interface, when moving to the DB.
 - `src/lib/web3.ts`: Web3-Onboard (lazy-loaded with `import()`, client only) plus a fallback to the injected provider. `payMlc(category)` switches/adds chain 0x38, reads `decimals`/`balanceOf` with ethers.js, then sends an ERC-20 `transfer` of `PRICE_MLC` to `CATEGORY_WALLETS[category]` via `sendUncheckedTransaction`, so it resolves with the hash without waiting for indexing.
 - `src/game/textures.ts`: procedural canvas PBR maps (colour + normal map from a height field + roughness, with wear). `src/game/models.ts`: optional GLTF swap (`MODEL_URLS`).

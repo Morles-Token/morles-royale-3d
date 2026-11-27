@@ -54,7 +54,7 @@ export const CHARACTERS: CharacterDef[] = [
   },
   {
     id: 'yuki',
-    name: 'Yuki Frost',
+    name: 'Yuli Frost',
     role: 'Exploradora',
     bio: 'Nacida en la isla nevada. Se mueve sin dejar huella.',
     skin: 0xffe0bd,
@@ -76,6 +76,11 @@ export const CHARACTERS: CharacterDef[] = [
     accent: 0xfacc15,
     speed: 1,
   },
+]
+
+// Reserved heroes, kept out of the lobby for now. They stay here so their
+// data survives for future seasons and can be re-enabled at any time.
+export const LOCKED_CHARACTERS: CharacterDef[] = [
   {
     id: 'nova',
     name: 'Nova Steel',

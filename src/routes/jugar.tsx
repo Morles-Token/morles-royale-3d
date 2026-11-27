@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { Game, GameInput, HudState } from '@/game/engine'
 import { CHARACTERS, ISLANDS } from '@/game/fixtures'
+import { unlockAudio } from '@/game/audio'
 import { cosmeticsFor, selectCharacter, useInventory } from '@/game/inventory'
 import { CharacterPreview } from '@/components/game/character-preview'
 import { TouchControls, useKeyboardMouse } from '@/components/game/controls'
@@ -163,14 +164,19 @@ function Lobby({
               ))}
             </div>
             <button
-              onClick={onStart}
+              onClick={() => {
+                // Browsers only allow audio after a user gesture.
+                unlockAudio()
+                onStart()
+              }}
               className="clip-btn w-full bg-gradient-to-r from-orange-500 to-amber-400 py-4 font-display text-2xl text-black shadow-[0_0_40px_rgba(255,120,0,0.35)] transition hover:brightness-110 active:scale-[0.99]"
             >
               ¡JUGAR!
             </button>
             <p className="text-center text-xs text-muted-foreground">
               PC: WASD mover · Shift correr · Clic disparar · Clic derecho
-              apuntar · E subir/bajar del jeep · H botiquín · Espacio saltar
+              apuntar · E abrir puertas o subir/bajar del jeep · H botiquín ·
+              Espacio saltar
               <br />
               Android (en horizontal): joystick izquierdo · arrastra a la
               derecha para mirar · FUEGO · ✚ botiquín
@@ -405,6 +411,23 @@ function Match({
             </span>
           )}
         </div>
+        {!hud?.inVehicle && (
+          <div className="mt-1 flex justify-center gap-1 text-[10px] font-bold text-white">
+            {[hud?.primaryWeapon, hud?.secondaryWeapon].map((weapon, index) => (
+              <span
+                key={index}
+                className={cn(
+                  'max-w-[48%] truncate rounded bg-black/55 px-1.5 py-0.5',
+                  hud?.activeWeapon === index &&
+                    'text-amber-300 ring-1 ring-amber-300/70',
+                  !weapon && 'text-white/40',
+                )}
+              >
+                {index + 1} · {weapon ?? 'Vacía'}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <Heart className="size-4 shrink-0 fill-red-500 text-red-500" />
           <div className="h-3 flex-1 overflow-hidden rounded-full bg-black/50 ring-1 ring-white/30">
@@ -443,10 +466,19 @@ function Match({
 
       {touch && <RotateHint />}
 
-      {!touch && hud?.canEnter && (
+      {!touch && hud && !hud.inVehicle && (hud.canEnter || hud.nearDoor) && (
         <div className="pointer-events-none absolute bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-md bg-black/60 px-4 py-2 text-sm font-bold text-white">
-          Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd> para
-          subir al jeep
+          {hud.nearDoor ? (
+            <>
+              Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
+              para abrir la puerta
+            </>
+          ) : (
+            <>
+              Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
+              para subir al jeep
+            </>
+          )}
         </div>
       )}
 
@@ -455,8 +487,14 @@ function Match({
           input={input}
           canEnter={!!hud?.canEnter}
           inVehicle={!!hud?.inVehicle}
+          nearDoor={!!hud?.nearDoor}
           medkits={hud?.medkits ?? 0}
           healing={hud?.healing ?? 0}
+          weapons={[
+            hud?.primaryWeapon ?? hud?.weapon ?? 'Pistola',
+            hud?.secondaryWeapon ?? null,
+          ]}
+          activeWeapon={hud?.activeWeapon ?? 0}
         />
       )}
 

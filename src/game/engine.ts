@@ -4,6 +4,17 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import {
+  ambienceSound,
+  engineStart,
+  engineStop,
+  engineUpdate,
+  hitSound,
+  pickupSound,
+  reloadSound,
+  shot as gunshotSound,
+  stepSound,
+} from './audio'
 import { Humanoid } from './humanoid'
 import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS } from './fixtures'
 import { MODEL_URLS, swapWithModel } from './models'
@@ -31,6 +42,8 @@ export type GameInput = {
   jump: boolean
   interact: boolean
   heal: boolean
+  weapon1: boolean
+  weapon2: boolean
   lookDX: number
   lookDY: number
 }
@@ -41,12 +54,17 @@ export type HudState = {
   mag: number
   reloading: boolean
   weapon: string
+  primaryWeapon: string
+  secondaryWeapon: string | null
+  activeWeapon: number
   kills: number
   alive: number
   biome: string
   biomeId: BiomeId
   canEnter: boolean
   inVehicle: boolean
+  /** True when a closed door is within reach (E opens it, shots break it). */
+  nearDoor: boolean
   speed: number
   medkits: number
   /** 0 when not healing, otherwise progress 0..1 of the current medkit. */
@@ -82,7 +100,7 @@ type Building = {
   group: THREE.Group
   hp: number
   maxHp: number
-  collider: Collider
+  colliders: Collider[]
   meshes: THREE.Mesh[]
   wallMat: THREE.MeshStandardMaterial
   color: number
@@ -90,6 +108,17 @@ type Building = {
   w: number
   d: number
   h: number
+  doors: Door[]
+  light: THREE.PointLight
+}
+
+type Door = {
+  hinge: THREE.Group
+  panel: THREE.Mesh
+  collider: Collider
+  hp: number
+  open: boolean
+  swing: number
 }
 
 type Debris = {
@@ -136,6 +165,14 @@ type Tracer = { line: THREE.Line; life: number }
 
 const BRIDGE_WIDTH = 9
 
+// Where the human player drops; buildings keep a clear landing zone around it.
+const PLAYER_SPAWN = { x: 0, z: -10, clear: 25 }
+
+// Free Fire style aim assist: while aiming, if the crosshair is within this
+// angle of a bot's chest the camera drifts softly toward it.
+const AIM_ASSIST_ANGLE = 0.07
+const AIM_ASSIST_DISTANCE = 55
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private composer: EffectComposer
@@ -160,20 +197,23 @@ export class Game {
     jump: false,
     interact: false,
     heal: false,
+    weapon1: false,
+    weapon2: false,
     lookDX: 0,
     lookDY: 0,
   }
 
   // player
   private player: Humanoid
-  private pos = new THREE.Vector3(0, 0, -10)
+  private pos = new THREE.Vector3(PLAYER_SPAWN.x, 0, PLAYER_SPAWN.z)
   private vy = 0
   private grounded = true
   private yaw = 0
   private pitch = 0.18
   private hp = 100
-  private weapon: WeaponDef = WEAPONS[0]
-  private ammo = WEAPONS[0].mag
+  private weapons: [WeaponDef, WeaponDef | null] = [WEAPONS[0], null]
+  private ammoBySlot: [number, number] = [WEAPONS[0].mag, 0]
+  private activeWeapon = 0
   private reloadT = 0
   private fireCd = 0
   private kills = 0
@@ -197,8 +237,12 @@ export class Game {
   private snow: THREE.Points
   private biome: IslandDef = ISLANDS[0]
   private hudTimer = 0
+  private lightTimer = 0
   private raycaster = new THREE.Raycaster()
+  private solidTargets: THREE.Object3D[] = []
   private matCache = new Map<number, THREE.MeshStandardMaterial>()
+  private stepTimer = 0
+  private ambienceTimer = 0
   private grime: SurfaceMaps
   private wood = woodSurface(0x8b5a2b, 1)
   private wallMaps = new Map<string, ReturnType<typeof wallSurface>>()
@@ -210,6 +254,22 @@ export class Game {
     new THREE.ConeGeometry(1, 2, 7),
   ]
   private bridges: { a: THREE.Vector2; b: THREE.Vector2 }[] = []
+
+  private get weapon() {
+    return this.weapons[this.activeWeapon]!
+  }
+
+  private set weapon(value: WeaponDef) {
+    this.weapons[this.activeWeapon] = value
+  }
+
+  private get ammo() {
+    return this.ammoBySlot[this.activeWeapon]
+  }
+
+  private set ammo(value: number) {
+    this.ammoBySlot[this.activeWeapon] = value
+  }
 
   constructor(container: HTMLElement, opts: GameOptions) {
     this.container = container
@@ -280,6 +340,7 @@ export class Game {
       ? { ...this.character, shirt: opts.cosmetics.shirt }
       : this.character
     this.player = new Humanoid(def, opts.cosmetics?.gun ?? WEAPONS[0].color)
+    this.player.setGunProfile(this.weapon.id)
     this.scene.add(this.player.root)
 
     // HDR colours (> 1) make emissive effects pick up bloom.
@@ -366,12 +427,60 @@ export class Game {
   private collides(x: number, z: number, r: number, y = 0) {
     for (const b of this.buildings) {
       if (!b.alive) continue
-      const c = b.collider
-      if (y > c.height) continue
-      if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ)
-        return true
+      for (const c of b.colliders) {
+        if (y > c.height) continue
+        if (
+          x + r > c.minX &&
+          x - r < c.maxX &&
+          z + r > c.minZ &&
+          z - r < c.maxZ
+        )
+          return true
+      }
     }
     return false
+  }
+
+  private switchWeapon(slot: number) {
+    if (
+      slot < 0 ||
+      slot > 1 ||
+      !this.weapons[slot] ||
+      slot === this.activeWeapon
+    )
+      return
+    this.activeWeapon = slot
+    this.reloadT = 0
+    this.player.setGunProfile(this.weapon.id)
+    if (!this.opts.cosmetics?.gun) this.player.setGunColor(this.weapon.color)
+  }
+
+  private playSound(
+    kind: 'shot' | 'reload' | 'step' | 'hit' | 'pickup' | 'ambience',
+    weaponId?: string,
+  ) {
+    // All synthesis lives in audio.ts; the context stays silent until a
+    // user gesture unlocks it.
+    switch (kind) {
+      case 'shot':
+        gunshotSound(weaponId ?? this.weapon.id)
+        break
+      case 'reload':
+        reloadSound()
+        break
+      case 'step':
+        stepSound()
+        break
+      case 'hit':
+        hitSound()
+        break
+      case 'pickup':
+        pickupSound()
+        break
+      case 'ambience':
+        ambienceSound()
+        break
+    }
   }
 
   /** Random free point on an island, or null when it's too crowded. */
@@ -380,15 +489,39 @@ export class Game {
     r: () => number,
     margin: number,
     minDist = 0,
+    clearSpawn = false,
   ) {
     for (let tries = 0; tries < 80; tries++) {
       const a = r() * Math.PI * 2
       const d = minDist + Math.sqrt(r()) * (island.radius - margin - minDist)
       const x = island.center[0] + Math.cos(a) * d
       const z = island.center[1] + Math.sin(a) * d
-      if (!this.collides(x, z, margin)) return [x, z] as const
+      if (this.collides(x, z, margin)) continue
+      // Never drop props, bots or loot inside a house's interior.
+      if (this.insideBuilding(x, z, 0)) continue
+      if (
+        clearSpawn &&
+        Math.hypot(x - PLAYER_SPAWN.x, z - PLAYER_SPAWN.z) < PLAYER_SPAWN.clear
+      )
+        continue
+      return [x, z] as const
     }
     return null
+  }
+
+  /** True when the point lies inside a building's footprint (plus a pad). */
+  private insideBuilding(x: number, z: number, pad = 0) {
+    for (const b of this.buildings) {
+      if (!b.alive) continue
+      if (
+        x > b.group.position.x - b.w / 2 - pad &&
+        x < b.group.position.x + b.w / 2 + pad &&
+        z > b.group.position.z - b.d / 2 - pad &&
+        z < b.group.position.z + b.d / 2 + pad
+      )
+        return true
+    }
+    return false
   }
 
   /** Queues every mesh of a temporary prop group as an instance; the group itself is discarded. */
@@ -419,6 +552,7 @@ export class Game {
       im.receiveShadow = true
       im.computeBoundingSphere()
       this.scene.add(im)
+      this.solidTargets.push(im)
     }
     this.batches.clear()
   }
@@ -533,29 +667,35 @@ export class Game {
       margin: number,
       minDist: number,
       place: (x: number, z: number) => void,
+      clearSpawn = false,
     ) => {
-      const p = this.freeSpot(isl, r, margin, minDist)
+      const p = this.freeSpot(isl, r, margin, minDist, clearSpawn)
       if (p) place(p[0], p[1])
     }
 
     for (let i = 0; i < style.count; i++) {
       const urban = isl.id === 'urban'
-      const w = urban ? 7 + r() * 6 : 5 + r() * 3
-      const d = urban ? 7 + r() * 6 : 5 + r() * 3
+      // Footprints big enough to walk around inside the rooms.
+      const w = urban ? 16 + r() * 10 : 12 + r() * 8
+      const d = urban ? 16 + r() * 10 : 12 + r() * 8
       const floors =
         style.floors[0] +
         Math.floor(r() * (style.floors[1] - style.floors[0] + 1))
-      spot(Math.max(w, d) / 2 + 3, central ? 14 : 6, (x, z) =>
-        this.addBuilding(
-          x,
-          z,
-          w,
-          d,
-          floors,
-          style.walls[i % style.walls.length],
-          style.roof,
-          urban,
-        ),
+      spot(
+        Math.max(w, d) / 2 + 3,
+        central ? 14 : 6,
+        (x, z) =>
+          this.addBuilding(
+            x,
+            z,
+            w,
+            d,
+            floors,
+            style.walls[i % style.walls.length],
+            style.roof,
+            urban,
+          ),
+        true,
       )
     }
 
@@ -653,15 +793,19 @@ export class Game {
       )
     for (let i = 0; i < 4; i++) spot(1.2, 3, (x, z) => this.addMedkit(x, z))
 
-    // Enemies.
-    const botCount = central ? 3 : 5
+    // Enemies: 34 bots spread over the four islands (10 central, 8 on each
+    // other island) plus the human player = 35 combatants per match.
+    const botCount = central ? 10 : 8
+    const opponents = CHARACTERS.filter(
+      (character) => character.id !== this.character.id,
+    )
     for (let i = 0; i < botCount; i++)
-      spot(1, central ? 25 : 5, (x, z) =>
+      spot(1, central ? 30 : 5, (x, z) =>
         this.addBot(
           x,
           z,
           isl,
-          CHARACTERS[(i + isl.id.length) % CHARACTERS.length],
+          opponents[i % opponents.length],
           WEAPONS[Math.floor(r() * 3)],
         ),
       )
@@ -702,15 +846,120 @@ export class Game {
       tiled(maps, Math.max(1, Math.round(w / 3)), floors),
       maps.emissiveMap ? { emissive: 0xffffff, emissiveIntensity: 1.6 } : {},
     )
-    const body = this.boxMesh(w, h, d, wallMat)
-    body.position.y = h / 2
+    const meshes: THREE.Mesh[] = []
+    const colliders: Collider[] = []
+    // solid=false adds the mesh (so bullets still hit it) without an AABB:
+    // lintels above doors/windows must never block the walkable opening.
+    const wall = (
+      px: number,
+      py: number,
+      pz: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      solid = true,
+    ) => {
+      if (sx <= 0 || sy <= 0 || sz <= 0) return
+      const mesh = this.boxMesh(sx, sy, sz, wallMat)
+      mesh.position.set(px, py, pz)
+      group.add(mesh)
+      meshes.push(mesh)
+      if (!solid) return
+      colliders.push({
+        minX: x + px - sx / 2,
+        maxX: x + px + sx / 2,
+        minZ: z + pz - sz / 2,
+        maxZ: z + pz + sz / 2,
+        height: py + sy / 2,
+      })
+    }
+
+    const t = 0.35
+    const doorW = 2
+    const doorH = 2.2
+    const frontZ = d / 2 - t / 2
+    wall(-(w + doorW) / 4, h / 2, frontZ, (w - doorW) / 2, h, t)
+    wall((w + doorW) / 4, h / 2, frontZ, (w - doorW) / 2, h, t)
+    wall(0, (h + doorH) / 2, frontZ, doorW, h - doorH, t, false)
+
+    // Door leaf, hinged on the left side of the opening. It is a thin slab
+    // across the doorway (wide in X, thin in Z) so it reads like a real door.
+    const doorPanel = this.boxMesh(
+      doorW - 0.1,
+      doorH * 0.94,
+      0.1,
+      this.mat(0x6b4a2b),
+    )
+    const hinge = new THREE.Group()
+    hinge.position.set(-doorW / 2 + 0.05, 0, frontZ - t / 2 - 0.05)
+    doorPanel.position.set((doorW - 0.1) / 2, (doorH * 0.94) / 2, 0)
+    hinge.add(doorPanel)
+    group.add(hinge)
+    const doorCollider: Collider = {
+      minX: x - doorW / 2,
+      maxX: x + doorW / 2,
+      minZ: z + frontZ - 0.42,
+      maxZ: z + frontZ - 0.05,
+      height: doorH * 0.94,
+    }
+    colliders.push(doorCollider)
+    const door: Door = {
+      hinge,
+      panel: doorPanel,
+      collider: doorCollider,
+      hp: 50,
+      open: false,
+      swing: 0,
+    }
+
+    // Interior light so rooms are readable once the roof blocks the sun.
+    const interiorLight = new THREE.PointLight(0xffe3b8, 30, 30, 2)
+    interiorLight.position.set(0, Math.min(h - 0.6, 3), 0)
+    group.add(interiorLight)
+
+    const windowW = Math.min(1.6, w * 0.28)
+    const windowBottom = 0.9
+    const windowTop = 2.1
+    const backZ = -d / 2 + t / 2
+    wall(-(w + windowW) / 4, h / 2, backZ, (w - windowW) / 2, h, t)
+    wall((w + windowW) / 4, h / 2, backZ, (w - windowW) / 2, h, t)
+    wall(0, windowBottom / 2, backZ, windowW, windowBottom, t)
+    wall(0, (windowTop + h) / 2, backZ, windowW, h - windowTop, t, false)
+
+    for (const side of [-1, 1]) {
+      const sideX = side * (w / 2 - t / 2)
+      wall(sideX, h / 2, -(d + windowW) / 4, t, h, (d - windowW) / 2)
+      wall(sideX, h / 2, (d + windowW) / 4, t, h, (d - windowW) / 2)
+      wall(sideX, windowBottom / 2, 0, t, windowBottom, windowW)
+      wall(sideX, (windowTop + h) / 2, 0, t, h - windowTop, windowW, false)
+    }
+
+    // Interior partition with a walk-through opening between the two rooms.
+    const partitionZ = 0
+    const partitionDoor = 1.8
+    wall(
+      -(w + partitionDoor) / 4,
+      h / 2,
+      partitionZ,
+      (w - partitionDoor) / 2,
+      h,
+      t,
+    )
+    wall(
+      (w + partitionDoor) / 4,
+      h / 2,
+      partitionZ,
+      (w - partitionDoor) / 2,
+      h,
+      t,
+    )
+    wall(0, (h + doorH) / 2, partitionZ, partitionDoor, h - doorH, t, false)
+
     const roofMesh = urban
       ? this.boxMesh(w + 0.4, 0.4, d + 0.4, this.mat(roof))
       : this.boxMesh(w + 0.8, 0.6, d + 0.8, this.mat(roof))
     roofMesh.position.y = h + 0.2
-    const door = this.boxMesh(1.4, 2.2, 0.1, this.mat(0x3b2314))
-    door.position.set(0, 1.1, d / 2 + 0.05)
-    group.add(body, roofMesh, door)
+    group.add(roofMesh)
     if (!urban) {
       const top = new THREE.Mesh(
         new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.2, 4),
@@ -721,6 +970,14 @@ export class Game {
       top.castShadow = true
       group.add(top)
     }
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(w - 0.8, d - 0.8),
+      this.mat(0x6b5b4b),
+    )
+    floor.rotation.x = -Math.PI / 2
+    floor.position.y = 0.02
+    floor.userData.building = undefined
+    group.add(floor)
     this.scene.add(group)
     const maxHp = urban ? 200 + floors * 60 : 160
     const b: Building = {
@@ -733,16 +990,19 @@ export class Game {
       w,
       d,
       h,
-      meshes: group.children as THREE.Mesh[],
-      collider: {
-        minX: x - w / 2,
-        maxX: x + w / 2,
-        minZ: z - d / 2,
-        maxZ: z + d / 2,
-        height: h + 1,
-      },
+      meshes: group.children.filter((child) => child instanceof THREE.Mesh),
+      colliders,
+      doors: [door],
+      light: interiorLight,
     }
-    group.children.forEach((m) => (m.userData.building = b))
+    // The door panel lives inside its hinge, so register it by hand.
+    doorPanel.userData.building = b
+    doorPanel.userData.door = door
+    b.meshes.push(doorPanel)
+    b.meshes.forEach((mesh) => {
+      mesh.userData.building = b
+      this.solidTargets.push(mesh)
+    })
     this.buildings.push(b)
   }
 
@@ -807,6 +1067,9 @@ export class Game {
     g.position.set(x, 0, z)
     g.rotation.y = heading
     this.scene.add(g)
+    g.traverse((object) => {
+      if (object instanceof THREE.Mesh) this.solidTargets.push(object)
+    })
     this.vehicles.push({ group: g, wheels, heading, speed: 0, seat })
     if (MODEL_URLS.jeep) void swapWithModel(g, MODEL_URLS.jeep, [seat])
   }
@@ -925,6 +1188,14 @@ export class Game {
 
   private update(dt: number) {
     const inp = this.input
+    if (inp.weapon1) this.switchWeapon(0)
+    if (inp.weapon2) this.switchWeapon(1)
+    inp.weapon1 = inp.weapon2 = false
+    if (this.ambienceTimer <= 0) {
+      this.playSound('ambience')
+      this.ambienceTimer = 4
+    }
+    this.ambienceTimer -= dt
     const lookScale = inp.aim ? 0.55 : 1
     this.yaw -= inp.lookDX * 0.0042 * lookScale
     this.pitch = THREE.MathUtils.clamp(
@@ -935,9 +1206,17 @@ export class Game {
     inp.lookDX = inp.lookDY = 0
 
     if (!this.over) {
+      this.updateAimAssist(dt)
+      if (!this.vehicle) {
+        // Walk-up auto-open so the doorway is never a surprise wall.
+        const nearDoor = this.nearestClosedDoor(1.4)
+        if (nearDoor) this.openDoor(nearDoor.b, nearDoor.d)
+      }
       if (inp.interact) {
         inp.interact = false
-        this.toggleVehicle()
+        const door = this.nearestClosedDoor(3.2)
+        if (door) this.openDoor(door.b, door.d)
+        else this.toggleVehicle()
       }
       if (this.vehicle) this.updateVehicle(dt)
       else this.updatePlayer(dt)
@@ -948,6 +1227,12 @@ export class Game {
     }
     this.updateBots(dt)
     this.updateEffects(dt)
+    this.updateDoors(dt)
+    this.lightTimer -= dt
+    if (this.lightTimer <= 0) {
+      this.lightTimer = 0.25
+      this.updateInteriorLights()
+    }
     this.updateBiome(dt)
     this.updateCamera(dt)
 
@@ -1011,6 +1296,13 @@ export class Game {
     this.player.aiming = inp.aim || inp.fire
     this.player.state = mag > 0.05 ? (running ? 'run' : 'walk') : 'idle'
     this.player.update(dt, mag)
+    if (mag > 0.05) {
+      this.stepTimer -= dt
+      if (this.stepTimer <= 0) {
+        this.playSound('step')
+        this.stepTimer = running ? 0.34 : 0.52
+      }
+    } else this.stepTimer = 0
 
     // Auto-loot weapons on the floor.
     for (const p of this.pickups) {
@@ -1022,13 +1314,20 @@ export class Game {
       ) {
         p.taken = true
         this.scene.remove(p.group)
-        this.weapon = p.weapon
-        this.ammo = p.weapon.mag
+        // First free slot; when both are taken the new gun replaces the one
+        // in hand, so the pickup is never lost.
+        const freeSlot = this.weapons.findIndex((w) => w === null)
+        const slot = freeSlot >= 0 ? freeSlot : this.activeWeapon
+        this.weapons[slot] = p.weapon
+        this.ammoBySlot[slot] = p.weapon.mag
+        this.activeWeapon = slot
         this.reloadT = 0
+        this.player.setGunProfile(p.weapon.id)
         if (!this.opts.cosmetics?.gun) this.player.setGunColor(p.weapon.color)
+        this.playSound('pickup')
         this.opts.onEvent?.({
           type: 'pickup',
-          text: `Recogiste ${p.weapon.name}`,
+          text: `Recogiste ${p.weapon.name} (espacio ${slot + 1})`,
         })
       }
     }
@@ -1042,6 +1341,7 @@ export class Game {
         m.taken = true
         this.scene.remove(m.group)
         this.medkits++
+        this.playSound('pickup')
         this.opts.onEvent?.({
           type: 'pickup',
           text: `Botiquín recogido (${this.medkits}/${MEDKIT.max})`,
@@ -1081,7 +1381,109 @@ export class Game {
   }
 
   private healDuration() {
-    return MEDKIT.useTime * (this.character.id === 'nova' ? 0.75 : 1)
+    return MEDKIT.useTime
+  }
+
+  /** Closed door nearest to the player, within maxDist; null when none. */
+  private nearestClosedDoor(maxDist: number) {
+    let best: { b: Building; d: Door } | null = null
+    let bd = maxDist
+    for (const b of this.buildings) {
+      if (!b.alive) continue
+      for (const d of b.doors) {
+        if (d.open) continue
+        const dist = Math.hypot(
+          b.group.position.x + d.hinge.position.x - this.pos.x,
+          b.group.position.z + d.hinge.position.z - this.pos.z,
+        )
+        if (dist < bd) {
+          bd = dist
+          best = { b, d }
+        }
+      }
+    }
+    return best
+  }
+
+  /** Opens a door: its collider is deactivated and dropped so the doorway
+   * is free at once; the panel then swings inward. */
+  private openDoor(b: Building, d: Door) {
+    if (d.open) return
+    d.open = true
+    // Deactivate the collider defensively (height -1 is never hit) and
+    // remove it from the building's list.
+    d.collider.height = -1
+    b.colliders = b.colliders.filter((c) => c !== d.collider)
+  }
+
+  private updateDoors(dt: number) {
+    for (const b of this.buildings) {
+      for (const d of b.doors) {
+        if (!d.open || d.swing >= 1) continue
+        d.swing = Math.min(1, d.swing + dt * 3.5)
+        d.hinge.rotation.y = d.swing * 1.9
+      }
+    }
+  }
+
+  /** Only buildings near the player need their interior light enabled. */
+  private updateInteriorLights() {
+    for (const b of this.buildings) {
+      if (!b.alive) {
+        b.light.visible = false
+        continue
+      }
+      const dx = b.group.position.x - this.pos.x
+      const dz = b.group.position.z - this.pos.z
+      b.light.visible = dx * dx + dz * dz < 1600
+    }
+  }
+
+  /** Bot under the crosshair for aim assist, or null. */
+  private aimAssistTarget(maxAng = AIM_ASSIST_ANGLE) {
+    const cam = this.camera.position
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3())
+    let best: Bot | null = null
+    let bestAng = maxAng
+    for (const b of this.bots) {
+      if (!b.alive) continue
+      const chest = b.h.root.position.clone()
+      chest.y += 1.15
+      const to = chest.sub(cam)
+      const dist = to.length()
+      if (dist > AIM_ASSIST_DISTANCE) continue
+      to.normalize()
+      const ang = Math.acos(THREE.MathUtils.clamp(fwd.dot(to), -1, 1))
+      if (ang > bestAng) continue
+      // Skip bots hidden behind walls or buildings.
+      this.raycaster.set(cam, to)
+      this.raycaster.far = dist - 0.4
+      if (this.raycaster.intersectObjects(this.solidTargets, false)[0])
+        continue
+      bestAng = ang
+      best = b
+    }
+    return best
+  }
+
+  /** Free Fire style aim assist: while aiming, the camera drifts softly to
+   * the locked bot's chest. The bullet ray itself is redirected in
+   * updateShooting so shots connect even if the cannon lags behind. */
+  private updateAimAssist(dt: number) {
+    if (this.vehicle || !this.input.aim) return
+    const target = this.aimAssistTarget()
+    if (!target) return
+    const cam = this.camera.position
+    const dir = target.h.root.position
+      .clone()
+      .add(new THREE.Vector3(0, 1.15, 0))
+      .sub(cam)
+      .normalize()
+    const targetYaw = Math.atan2(dir.x, dir.z)
+    const targetPitch = THREE.MathUtils.clamp(-Math.asin(dir.y), -0.6, 0.85)
+    const k = Math.min(1, dt * 9) * 0.55
+    this.yaw = lerpAngle(this.yaw, targetYaw, k)
+    this.pitch += (targetPitch - this.pitch) * k
   }
 
   private nearestVehicle() {
@@ -1117,6 +1519,7 @@ export class Game {
       this.player.root.position.copy(this.pos)
       this.player.state = 'idle'
       v.speed = 0
+      engineStop()
       this.vehicle = null
       return
     }
@@ -1129,6 +1532,7 @@ export class Game {
     this.player.root.rotation.set(0, 0, 0)
     this.player.state = 'drive'
     this.yaw = v.heading
+    engineStart()
   }
 
   private updateVehicle(dt: number) {
@@ -1162,6 +1566,7 @@ export class Game {
     })
     this.pos.set(v.group.position.x, 0, v.group.position.z)
     this.player.update(dt, 0)
+    engineUpdate(Math.abs(v.speed) / 26)
 
     // Ram enemies.
     if (Math.abs(v.speed) > 7) {
@@ -1176,19 +1581,27 @@ export class Game {
     this.fireCd -= dt
     if (this.reloadT > 0) {
       this.reloadT -= dt
-      if (this.reloadT <= 0) this.ammo = this.weapon.mag
+      if (this.reloadT <= 0) {
+        this.ammo = this.weapon.mag
+        this.playSound('reload')
+      }
       return
     }
     if (!this.input.fire || this.fireCd > 0 || this.vehicle) return
     if (this.ammo <= 0) {
       this.reloadT = 1.6
+      this.playSound('reload')
       return
     }
     this.fireCd = 1 / this.weapon.fireRate
     this.ammo--
-    if (this.ammo === 0) this.reloadT = 1.6
+    if (this.ammo === 0) {
+      this.reloadT = 1.6
+      this.playSound('reload')
+    }
 
     this.player.recoil(this.weapon.recoil)
+    this.playSound('shot', this.weapon.id)
     this.camKick += this.weapon.recoil * 0.025
     this.pitch = Math.max(-0.6, this.pitch - this.weapon.recoil * 0.012)
 
@@ -1199,26 +1612,34 @@ export class Game {
 
     const pellets = this.weapon.id === 'shotgun' ? 6 : 1
     const camDir = this.camera.getWorldDirection(new THREE.Vector3())
-    const origin = this.camera.position.clone().addScaledVector(camDir, 2)
+    const origin = muzzle.clone()
     const spread =
       this.weapon.spread *
       (this.input.aim ? 0.4 : 1) *
       (this.player.state === 'run' ? 2 : 1)
-    const targets: THREE.Object3D[] = []
+    const targets: THREE.Object3D[] = [...this.solidTargets]
     this.bots.forEach((b) => b.alive && targets.push(b.hitbox))
-    this.buildings.forEach((b) => b.alive && targets.push(...b.meshes))
+    // When aim assist locks on, the bullet flies straight to the bot's chest
+    // instead of following where the cannon visually points.
+    const assist = this.aimAssistTarget()
 
     for (let p = 0; p < pellets; p++) {
-      const dir = camDir
-        .clone()
-        .add(
-          new THREE.Vector3(
-            (Math.random() - 0.5) * spread,
-            (Math.random() - 0.5) * spread,
-            (Math.random() - 0.5) * spread,
-          ),
-        )
-        .normalize()
+      const dir = assist
+        ? assist.h.root.position
+            .clone()
+            .add(new THREE.Vector3(0, 1.15, 0))
+            .sub(origin)
+            .normalize()
+        : camDir
+            .clone()
+            .add(
+              new THREE.Vector3(
+                (Math.random() - 0.5) * spread,
+                (Math.random() - 0.5) * spread,
+                (Math.random() - 0.5) * spread,
+              ),
+            )
+            .normalize()
       this.raycaster.set(origin, dir)
       this.raycaster.far = this.weapon.range
       const hit = this.raycaster.intersectObjects(targets, false)[0]
@@ -1227,7 +1648,9 @@ export class Game {
         : origin.clone().addScaledVector(dir, this.weapon.range)
       this.addTracer(muzzle, end, 0xffe066)
       if (!hit) continue
+      this.playSound('hit')
       const bot = hit.object.userData.bot as Bot | undefined
+      const door = hit.object.userData.door as Door | undefined
       const building = hit.object.userData.building as Building | undefined
       if (bot) {
         const headshot = hit.point.y - bot.h.root.position.y > 1.5
@@ -1237,6 +1660,10 @@ export class Game {
           type: 'hit',
           text: headshot ? 'headshot' : undefined,
         })
+      } else if (door && building) {
+        this.spawnSparks(hit.point, 0x8b5a2b, 5)
+        door.hp -= this.weapon.damage
+        if (door.hp <= 0) this.openDoor(building, door)
       } else if (building) {
         this.spawnSparks(hit.point, 0xcccccc, 4)
         this.damageBuilding(building, this.weapon.damage)
@@ -1270,6 +1697,9 @@ export class Game {
     if (b.hp > 0) return
     b.alive = false
     this.scene.remove(b.group)
+    this.solidTargets = this.solidTargets.filter(
+      (target) => !b.meshes.includes(target as THREE.Mesh),
+    )
     const rubble = this.boxMesh(
       b.w * 0.9,
       0.6,
@@ -1391,7 +1821,7 @@ export class Game {
     const hitChance =
       THREE.MathUtils.clamp(0.55 - dist / 70, 0.08, 0.5) *
       (this.vehicle ? 0.6 : 1)
-    const hit = Math.random() < hitChance
+    let hit = Math.random() < hitChance
     const aim = target.clone().add(new THREE.Vector3(0, 1.2, 0))
     if (!hit)
       aim.add(
@@ -1401,8 +1831,22 @@ export class Game {
           (Math.random() - 0.5) * 4,
         ),
       )
+    const shotDir = aim.clone().sub(muzzle).normalize()
+    const shotDistance = muzzle.distanceTo(aim)
+    this.raycaster.set(muzzle, shotDir)
+    this.raycaster.far = shotDistance
+    const obstruction = this.raycaster.intersectObjects(
+      this.solidTargets,
+      false,
+    )[0]
+    if (obstruction && obstruction.distance < shotDistance - 0.8) {
+      aim.copy(obstruction.point)
+      hit = false
+      this.playSound('hit')
+    }
     this.addTracer(muzzle, aim, 0xff6b6b)
     if (!hit) return
+    this.playSound('hit')
     this.hp -= Math.round(b.weapon.damage * 0.45)
     const local = this.player.root.worldToLocal(b.h.root.position.clone())
     this.player.hit(local.x > 0)
@@ -1573,12 +2017,16 @@ export class Game {
       mag: this.weapon.mag,
       reloading: this.reloadT > 0,
       weapon: this.weapon.name,
+      primaryWeapon: this.weapons[0].name,
+      secondaryWeapon: this.weapons[1]?.name ?? null,
+      activeWeapon: this.activeWeapon,
       kills: this.kills,
       alive: this.bots.filter((b) => b.alive).length + (this.hp > 0 ? 1 : 0),
       biome: this.biome.name,
       biomeId: this.biome.id,
       canEnter: !this.vehicle && !!this.nearestVehicle(),
       inVehicle: !!this.vehicle,
+      nearDoor: !this.vehicle && !!this.nearestClosedDoor(3),
       speed: this.vehicle ? Math.abs(Math.round(this.vehicle.speed * 3.6)) : 0,
       medkits: this.medkits,
       healing: this.healT > 0 ? 1 - this.healT / this.healDuration() : 0,
@@ -1591,6 +2039,7 @@ export class Game {
 
   dispose() {
     this.disposed = true
+    engineStop()
     cancelAnimationFrame(this.raf)
     window.removeEventListener('resize', this.resize)
     this.scene.traverse((o) => {

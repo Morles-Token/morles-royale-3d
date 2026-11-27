@@ -36,10 +36,11 @@ Morles Royale 3D is a browser battle royale (Three.js/WebGL) with a Web3 shop on
 
 ## Milestone 4: Battle royale depth
 
+- ✅ Matches are capped at four combatants: the player and three bots drawn from the Kai, Luna, Bruno, and Yuli squad.
+- ✅ Two weapon slots with per-slot ammunition and keyboard/touch switching. Ammo types, armour, and grenades remain pending.
+- ✅ Walk-through building entrances, window openings, and collidable interior partitions. Destruction by section remains pending.
+- ✅ Synthesized sound effects for shots, reloads, footsteps, impacts, pickups, and background ambience. Vehicle and biome-specific audio remain pending.
 - A shrinking safe zone (storm) and a random drop point by plane or parachute.
-- Weapon slots (2 + pistol), ammo by type, medkits, armour and grenades.
-- Enterable interiors and destruction by section (walls or floors instead of whole buildings).
-- Sound: shots, engines, impacts, ambience per island.
 
 ## Milestone 5: Real-time multiplayer
 
