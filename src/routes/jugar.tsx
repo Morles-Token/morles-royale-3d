@@ -10,6 +10,8 @@ import {
   Users,
   Car,
   Plus,
+  Navigation,
+  Settings2,
   RotateCw,
 } from 'lucide-react'
 import type { Game, GameInput, HudState } from '@/game/engine'
@@ -17,7 +19,7 @@ import { CHARACTERS, ISLANDS } from '@/game/fixtures'
 import { unlockAudio } from '@/game/audio'
 import { cosmeticsFor, selectCharacter, useInventory } from '@/game/inventory'
 import { CharacterPreview } from '@/components/game/character-preview'
-import { TouchControls, useKeyboardMouse } from '@/components/game/controls'
+import { HudEditor, TouchControls, useKeyboardMouse } from '@/components/game/controls'
 import { Shop } from '@/components/shop'
 import { WalletButton } from '@/components/wallet-button'
 import {
@@ -84,6 +86,7 @@ function Lobby({
   const inv = useInventory()
   const sel = CHARACTERS.find((c) => c.id === characterId) ?? CHARACTERS[0]
   const [shopOpen, setShopOpen] = useState(false)
+  const [hudEditorOpen, setHudEditorOpen] = useState(false)
   return (
     <div className="relative min-h-dvh overflow-hidden bg-[radial-gradient(ellipse_at_top,#2b1a3d,#0b0f1a_70%)]">
       <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4 py-4">
@@ -95,6 +98,12 @@ function Lobby({
             <ArrowLeft className="size-4" /> Inicio
           </Link>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setHudEditorOpen(true)}
+              className="clip-btn flex items-center gap-2 bg-secondary px-4 py-2 text-sm font-bold"
+            >
+              <Settings2 className="size-4" /> Editar controles
+            </button>
             <button
               onClick={() => setShopOpen(true)}
               className="clip-btn flex items-center gap-2 bg-secondary px-4 py-2 text-sm font-bold"
@@ -174,9 +183,9 @@ function Lobby({
               ¡JUGAR!
             </button>
             <p className="text-center text-xs text-muted-foreground">
-              PC: WASD mover · Shift correr · Clic disparar · Clic derecho
-              apuntar · E abrir puertas o subir/bajar del jeep · H botiquín ·
-              Espacio saltar
+              PC: WASD mover · Shift correr · Ctrl/C agacharse · Clic disparar ·
+              Clic derecho apuntar · E abrir puertas o subir/bajar del jeep ·
+              H botiquín · Espacio saltar
               <br />
               Android (en horizontal): joystick izquierdo · arrastra a la
               derecha para mirar · FUEGO · ✚ botiquín
@@ -185,6 +194,9 @@ function Lobby({
         </div>
       </div>
       <ShopSheet open={shopOpen} onOpenChange={setShopOpen} />
+      {hudEditorOpen && (
+        <HudEditor onClose={() => setHudEditorOpen(false)} />
+      )}
     </div>
   )
 }
@@ -320,6 +332,35 @@ function Match({
             animation: 'damage-vignette 0.5s ease-out forwards',
           }}
         />
+      )}
+
+      {/* Rescue objective marker */}
+      {hud && !hud.over && hud.hostageDist > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-[16%] z-30 -translate-x-1/2 text-center">
+          <div className="mx-auto mb-1 w-fit rounded-full border border-emerald-400/60 bg-black/60 px-3 py-1.5">
+            <Navigation
+              className="mx-auto size-6 text-emerald-300 drop-shadow"
+              style={{ transform: `rotate(${hud.hostageAngle}rad)` }}
+            />
+          </div>
+          <p className="text-xs font-bold text-emerald-300 drop-shadow">
+            Rehén · {Math.round(hud.hostageDist)} m
+          </p>
+          {hud.nearHostage && !hud.rescuing && (
+            <p className="mt-1 rounded bg-black/70 px-2 py-1 text-xs font-bold text-white">
+              Mantén <kbd className="rounded bg-white px-1 text-black">E</kbd>{' '}
+              para rescatar
+            </p>
+          )}
+          {hud.rescuing && (
+            <div className="mx-auto mt-1 h-1.5 w-32 overflow-hidden rounded-full bg-black/60">
+              <div
+                className="h-full bg-emerald-400"
+                style={{ width: `${Math.round(hud.rescueProgress * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Top HUD */}
@@ -466,21 +507,29 @@ function Match({
 
       {touch && <RotateHint />}
 
-      {!touch && hud && !hud.inVehicle && (hud.canEnter || hud.nearDoor) && (
-        <div className="pointer-events-none absolute bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-md bg-black/60 px-4 py-2 text-sm font-bold text-white">
-          {hud.nearDoor ? (
-            <>
-              Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
-              para abrir la puerta
-            </>
-          ) : (
-            <>
-              Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
-              para subir al jeep
-            </>
-          )}
-        </div>
-      )}
+      {!touch &&
+        hud &&
+        !hud.inVehicle &&
+        (hud.canEnter || hud.nearDoor || hud.nearHostage) && (
+          <div className="pointer-events-none absolute bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-md bg-black/60 px-4 py-2 text-sm font-bold text-white">
+            {hud.nearHostage ? (
+              <>
+                Mantén <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
+                para rescatar al rehén
+              </>
+            ) : hud.nearDoor ? (
+              <>
+                Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
+                para abrir la puerta
+              </>
+            ) : (
+              <>
+                Pulsa <kbd className="rounded bg-white px-1.5 text-black">E</kbd>{' '}
+                para subir al jeep
+              </>
+            )}
+          </div>
+        )}
 
       {touch && input && !hud?.over && (
         <TouchControls
@@ -488,6 +537,10 @@ function Match({
           canEnter={!!hud?.canEnter}
           inVehicle={!!hud?.inVehicle}
           nearDoor={!!hud?.nearDoor}
+          crouching={!!hud?.crouching}
+          nearHostage={!!hud?.nearHostage}
+          rescuing={!!hud?.rescuing}
+          rescueProgress={hud?.rescueProgress ?? 0}
           medkits={hud?.medkits ?? 0}
           healing={hud?.healing ?? 0}
           weapons={[
@@ -500,7 +553,7 @@ function Match({
 
       {!touch && !hud?.over && input && (
         <p className="pointer-events-none absolute bottom-3 left-3 z-30 text-xs text-white/60">
-          Haz clic para controlar la cámara · Esc para liberar el ratón
+          Haz clic para controlar la cámara · Ctrl/C agacharse · Esc liberar
         </p>
       )}
 
@@ -513,12 +566,12 @@ function Match({
                 hud.over === 'win' ? 'text-amber-300' : 'text-red-400',
               )}
             >
-              {hud.over === 'win' ? '¡VICTORIA MORLES!' : 'ELIMINADO'}
+              {hud.over === 'win' ? 'MISIÓN CUMPLIDA' : 'ELIMINADO'}
             </p>
             <p className="mt-2 text-lg text-white/80">
               {hud.kills} bajas ·{' '}
               {hud.over === 'win'
-                ? 'Último en pie'
+                ? 'Rehén extraído'
                 : `Quedaban ${hud.alive} jugadores`}
             </p>
             <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
@@ -591,7 +644,7 @@ function Pill({
 }
 
 // World extents used to project positions into the minimap.
-const MAP = { minX: -260, maxX: 260, minZ: -210, maxZ: 280 }
+const MAP = { minX: -520, maxX: 540, minZ: -410, maxZ: 570 }
 
 function Minimap({ hud }: { hud: HudState | null }) {
   const size = 104

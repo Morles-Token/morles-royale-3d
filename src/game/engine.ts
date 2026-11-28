@@ -20,7 +20,6 @@ import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS } from './fixtures'
 import { MODEL_URLS, swapWithModel } from './models'
 import {
   foliageSurface,
-  grimeSurface,
   groundSurface,
   paintedMetalSurface,
   pbr,
@@ -30,7 +29,6 @@ import {
   wallSurface,
   woodSurface,
 } from './textures'
-import type { SurfaceMaps } from './textures'
 import type { BiomeId, CharacterDef, IslandDef, WeaponDef } from './fixtures'
 
 export type GameInput = {
@@ -41,6 +39,8 @@ export type GameInput = {
   aim: boolean
   jump: boolean
   interact: boolean
+  interactHeld: boolean
+  crouch: boolean
   heal: boolean
   weapon1: boolean
   weapon2: boolean
@@ -65,6 +65,12 @@ export type HudState = {
   inVehicle: boolean
   /** True when a closed door is within reach (E opens it, shots break it). */
   nearDoor: boolean
+  crouching: boolean
+  hostageDist: number
+  hostageAngle: number
+  nearHostage: boolean
+  rescuing: boolean
+  rescueProgress: number
   speed: number
   medkits: number
   /** 0 when not healing, otherwise progress 0..1 of the current medkit. */
@@ -80,7 +86,15 @@ export type GameOptions = {
   cosmetics?: { shirt?: number; gun?: number; vehicle?: number }
   onHud: (h: HudState) => void
   onEvent?: (e: {
-    type: 'hit' | 'kill' | 'pickup' | 'damage' | 'destroy' | 'biome' | 'heal'
+    type:
+      | 'hit'
+      | 'kill'
+      | 'pickup'
+      | 'damage'
+      | 'destroy'
+      | 'biome'
+      | 'heal'
+      | 'rescue'
     text?: string
   }) => void
 }
@@ -178,7 +192,7 @@ export class Game {
   private composer: EffectComposer
   private bloom: UnrealBloomPass
   private scene = new THREE.Scene()
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 600)
+  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1400)
   private timer = new THREE.Timer()
   private sun: THREE.DirectionalLight
   private hemi: THREE.HemisphereLight
@@ -196,6 +210,8 @@ export class Game {
     aim: false,
     jump: false,
     interact: false,
+    interactHeld: false,
+    crouch: false,
     heal: false,
     weapon1: false,
     weapon2: false,
@@ -223,6 +239,8 @@ export class Game {
   private camKick = 0
   private over: HudState['over'] = null
   private character: CharacterDef
+  private crouching = false
+  private rescueTimer = 0
 
   private buildings: Building[] = []
   private debris: Debris[] = []
@@ -243,7 +261,6 @@ export class Game {
   private matCache = new Map<number, THREE.MeshStandardMaterial>()
   private stepTimer = 0
   private ambienceTimer = 0
-  private grime: SurfaceMaps
   private wood = woodSurface(0x8b5a2b, 1)
   private wallMaps = new Map<string, ReturnType<typeof wallSurface>>()
   private unitBox = new THREE.BoxGeometry(1, 1, 1)
@@ -254,6 +271,11 @@ export class Game {
     new THREE.ConeGeometry(1, 2, 7),
   ]
   private bridges: { a: THREE.Vector2; b: THREE.Vector2 }[] = []
+  private hostage: {
+    h: Humanoid
+    pos: THREE.Vector3
+    rescued: boolean
+  } | null = null
 
   private get weapon() {
     return this.weapons[this.activeWeapon]!
@@ -285,10 +307,10 @@ export class Game {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMapping = THREE.NeutralToneMapping
+    this.renderer.toneMappingExposure = 1.1
     container.appendChild(this.renderer.domElement)
     this.renderer.domElement.style.touchAction = 'none'
-    this.grime = grimeSurface()
 
     // Post-processing: scene -> ambient occlusion (desktop only; it re-renders
     // normals and costs too much on Android GPUs) -> bloom -> tone mapping/sRGB.
@@ -307,12 +329,12 @@ export class Game {
         thickness: 1,
         scale: 1,
       })
-      ao.blendIntensity = 0.85
+      ao.blendIntensity = 0.55
       this.composer.addPass(ao)
     }
     this.bloom = new UnrealBloomPass(
       new THREE.Vector2(256, 256),
-      0.4,
+      0.5,
       0.45,
       0.92,
     )
@@ -320,10 +342,10 @@ export class Game {
     this.composer.addPass(new OutputPass())
 
     this.scene.background = new THREE.Color(ISLANDS[0].sky)
-    this.scene.fog = new THREE.Fog(ISLANDS[0].fog, 60, 220)
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x445533, 0.9) // soft ambient fill
+    this.scene.fog = new THREE.Fog(ISLANDS[0].fog, 110, 420)
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x9fbf8a, 1.2) // soft ambient fill
     this.scene.add(this.hemi)
-    this.sun = new THREE.DirectionalLight(0xffffff, 2.2)
+    this.sun = new THREE.DirectionalLight(0xffffff, 2.6)
     this.sun.castShadow = true
     const sm = this.mobile ? 1024 : 2048
     this.sun.shadow.mapSize.set(sm, sm)
@@ -381,13 +403,11 @@ export class Game {
   private mat(color: number) {
     let m = this.matCache.get(color)
     if (!m) {
-      // Every flat colour still gets the shared wear/grain maps.
+      // Flat, vivid colours: the clean low-poly look.
       m = new THREE.MeshStandardMaterial({
         color,
-        map: this.grime.map,
-        normalMap: this.grime.normalMap,
-        roughnessMap: this.grime.roughnessMap,
-        roughness: 0.95,
+        roughness: 0.85,
+        metalness: 0,
       })
       this.matCache.set(color, m)
     }
@@ -560,13 +580,13 @@ export class Game {
   // ---------- world ----------
   private buildWorld() {
     const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(1200, 1200),
+      new THREE.PlaneGeometry(2800, 2800),
       new THREE.MeshStandardMaterial({
-        color: 0x1e88c8,
-        roughness: 0.25,
-        metalness: 0.1,
+        color: 0x2fb8e0,
+        roughness: 0.2,
+        metalness: 0.05,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.9,
       }),
     )
     water.rotation.x = -Math.PI / 2
@@ -588,10 +608,10 @@ export class Game {
         new THREE.TorusGeometry(isl.radius + 1.5, 1.6, 6, 72),
         this.mat(
           isl.id === 'snow'
-            ? 0xcfdbe8
+            ? 0xeaf4ff
             : isl.id === 'urban'
-              ? 0x6b7280
-              : 0xf2d9a0,
+              ? 0x7d8798
+              : 0xf7e3b0,
         ),
       )
       beach.receiveShadow = true
@@ -603,6 +623,7 @@ export class Game {
 
     const r = rng(1337)
     for (const isl of ISLANDS) this.populateIsland(isl, r)
+    this.placeHostage(r)
   }
 
   private addBridge(a: IslandDef, b: IslandDef) {
@@ -656,7 +677,7 @@ export class Game {
         floors: [1, 2],
       },
       urban: {
-        walls: [0x64748b, 0x94a3b8, 0x334155, 0x7c3aed],
+        walls: [0x7c3aed, 0x0ea5e9, 0xec4899, 0x334155],
         roof: 0x1f2937,
         count: 22,
         floors: [3, 7],
@@ -675,9 +696,9 @@ export class Game {
 
     for (let i = 0; i < style.count; i++) {
       const urban = isl.id === 'urban'
-      // Footprints big enough to walk around inside the rooms.
-      const w = urban ? 16 + r() * 10 : 12 + r() * 8
-      const d = urban ? 16 + r() * 10 : 12 + r() * 8
+      // Every house uses the same large footprint so all interiors are walkable.
+      const w = 12 + r() * 8
+      const d = 12 + r() * 8
       const floors =
         style.floors[0] +
         Math.floor(r() * (style.floors[1] - style.floors[0] + 1))
@@ -1164,6 +1185,33 @@ export class Game {
     this.bots.push(bot)
   }
 
+  /** Places the wounded hostage on the central island (the rescue objective). */
+  private placeHostage(r: () => number) {
+    const isl = ISLANDS[0]
+    const h = new Humanoid(CHARACTERS[0], 0x333333)
+    h.sit()
+    const p = this.freeSpot(isl, r, 1.5, 45, true)
+    const pos = p
+      ? new THREE.Vector3(p[0], 0, p[1])
+      : new THREE.Vector3(0, 0, 24)
+    h.root.position.copy(pos)
+    h.root.rotation.y = Math.random() * Math.PI * 2
+    this.scene.add(h.root)
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.3, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      }),
+    )
+    ring.rotation.x = -Math.PI / 2
+    ring.position.set(pos.x, 0.05, pos.z)
+    this.scene.add(ring)
+    this.hostage = { h, pos, rescued: false }
+  }
+
   // ---------- loop ----------
   private resize = () => {
     const w = this.container.clientWidth
@@ -1191,6 +1239,11 @@ export class Game {
     if (inp.weapon1) this.switchWeapon(0)
     if (inp.weapon2) this.switchWeapon(1)
     inp.weapon1 = inp.weapon2 = false
+    if (inp.crouch) {
+      inp.crouch = false
+      this.crouching = !this.crouching
+      this.player.crouching = this.crouching
+    }
     if (this.ambienceTimer <= 0) {
       this.playSound('ambience')
       this.ambienceTimer = 4
@@ -1222,10 +1275,12 @@ export class Game {
       else this.updatePlayer(dt)
       this.updateShooting(dt)
       this.updateHealing(dt)
+      this.updateRescue(dt)
     } else {
       this.player.update(dt, 0)
     }
     this.updateBots(dt)
+    if (this.hostage && !this.hostage.rescued) this.hostage.h.update(dt, 0)
     this.updateEffects(dt)
     this.updateDoors(dt)
     this.lightTimer -= dt
@@ -1254,7 +1309,8 @@ export class Game {
       (running ? 8.5 : inp.aim ? 3 : 5) *
       this.character.speed *
       mag *
-      (this.healT > 0 ? 0.5 : 1)
+      (this.healT > 0 ? 0.5 : 1) *
+      (this.crouching ? 0.5 : 1)
     if (mag > 0.05) {
       move.normalize()
       const nx = this.pos.x + move.x * speed * dt
@@ -1382,6 +1438,31 @@ export class Game {
 
   private healDuration() {
     return MEDKIT.useTime
+  }
+
+  /** Hold the action key near the hostage for 3s to win the rescue. */
+  private updateRescue(dt: number) {
+    const h = this.hostage
+    if (!h || h.rescued) return
+    const near =
+      !this.vehicle &&
+      Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z) < 2.6
+    if (near && this.input.interactHeld) {
+      this.rescueTimer += dt
+      if (this.rescueTimer >= 3) {
+        this.rescueTimer = 3
+        h.rescued = true
+        this.over = 'win'
+        this.opts.onEvent?.({
+          type: 'rescue',
+          text: 'Misión cumplida: rehén extraído',
+        })
+      }
+    } else if (!near) {
+      this.rescueTimer = 0
+    } else {
+      this.rescueTimer = Math.max(0, this.rescueTimer - dt * 2)
+    }
   }
 
   /** Closed door nearest to the player, within maxDist; null when none. */
@@ -1686,7 +1767,6 @@ export class Game {
         this.addMedkit(bot.h.root.position.x + 0.8, bot.h.root.position.z)
       this.kills++
       this.opts.onEvent?.({ type: 'kill', text: `Eliminaste a ${bot.name}` })
-      if (this.bots.every((b) => !b.alive)) this.over = 'win'
     }
   }
 
@@ -1786,13 +1866,30 @@ export class Game {
         const toT = b.target.clone().sub(root.position)
         toT.y = 0
         if (toT.length() < 1.5) {
-          const a = Math.random() * Math.PI * 2
-          const d = Math.random() * b.island.radius * 0.8
-          b.target.set(
-            b.island.center[0] + Math.cos(a) * d,
-            0,
-            b.island.center[1] + Math.sin(a) * d,
-          )
+          const hostage = this.hostage
+          if (
+            hostage &&
+            !hostage.rescued &&
+            b.island === ISLANDS[0] &&
+            Math.random() < 0.6
+          ) {
+            // Central-island guards patrol around the hostage.
+            const a = Math.random() * Math.PI * 2
+            const d = 6 + Math.random() * 26
+            b.target.set(
+              hostage.pos.x + Math.cos(a) * d,
+              0,
+              hostage.pos.z + Math.sin(a) * d,
+            )
+          } else {
+            const a = Math.random() * Math.PI * 2
+            const d = Math.random() * b.island.radius * 0.8
+            b.target.set(
+              b.island.center[0] + Math.cos(a) * d,
+              0,
+              b.island.center[1] + Math.sin(a) * d,
+            )
+          }
         } else {
           moveDir = toT.normalize()
           root.rotation.y = lerpAngle(
@@ -1820,9 +1917,13 @@ export class Game {
     const muzzle = b.h.muzzle.getWorldPosition(new THREE.Vector3())
     const hitChance =
       THREE.MathUtils.clamp(0.55 - dist / 70, 0.08, 0.5) *
-      (this.vehicle ? 0.6 : 1)
+      (this.vehicle ? 0.6 : 1) *
+      (this.crouching ? 0.35 : 1)
     let hit = Math.random() < hitChance
-    const aim = target.clone().add(new THREE.Vector3(0, 1.2, 0))
+    // Crouching presents a smaller target: bots aim over the head.
+    const aim = target.clone().add(
+      new THREE.Vector3(0, this.crouching ? 1.45 : 1.2, 0),
+    )
     if (!hit)
       aim.add(
         new THREE.Vector3(
@@ -1981,7 +2082,7 @@ export class Game {
     // Free Fire style: tight over-the-shoulder framing, closer still when aiming.
     const dist = this.vehicle ? 7.5 : aim ? 1.4 : 2.3
     const shoulder = this.vehicle ? 0 : aim ? 0.5 : 0.62
-    const height = this.vehicle ? 2.6 : 1.6
+    const height = this.vehicle ? 2.6 : this.crouching ? 1.05 : 1.6
     const fov = aim ? (this.weapon.id === 'sniper' ? 30 : 50) : 68
     this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 10)
     this.camera.updateProjectionMatrix()
@@ -2011,6 +2112,14 @@ export class Game {
   }
 
   private emitHud() {
+    const hostage = this.hostage
+    const hdx = hostage ? hostage.pos.x - this.pos.x : 0
+    const hdz = hostage ? hostage.pos.z - this.pos.z : 0
+    const hDist = Math.hypot(hdx, hdz)
+    const hAngle = normalizeAngle(Math.atan2(hdx, hdz) - this.yaw)
+    const hNear =
+      !!hostage && !hostage.rescued && !this.vehicle && hDist < 2.6
+    const hRescuing = hNear && this.input.interactHeld
     this.opts.onHud({
       hp: this.hp,
       ammo: this.ammo,
@@ -2027,6 +2136,12 @@ export class Game {
       canEnter: !this.vehicle && !!this.nearestVehicle(),
       inVehicle: !!this.vehicle,
       nearDoor: !this.vehicle && !!this.nearestClosedDoor(3),
+      crouching: this.crouching,
+      hostageDist: hDist,
+      hostageAngle: hAngle,
+      nearHostage: hNear,
+      rescuing: hRescuing,
+      rescueProgress: this.rescueTimer / 3,
       speed: this.vehicle ? Math.abs(Math.round(this.vehicle.speed * 3.6)) : 0,
       medkits: this.medkits,
       healing: this.healT > 0 ? 1 - this.healT / this.healDuration() : 0,
@@ -2076,4 +2191,10 @@ function lerpAngle(a: number, b: number, t: number) {
   while (d > Math.PI) d -= Math.PI * 2
   while (d < -Math.PI) d += Math.PI * 2
   return a + d * t
+}
+
+function normalizeAngle(a: number) {
+  while (a > Math.PI) a -= Math.PI * 2
+  while (a < -Math.PI) a += Math.PI * 2
+  return a
 }

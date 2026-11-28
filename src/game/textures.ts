@@ -187,9 +187,8 @@ export function groundSurface(biome: BiomeId, base: number): SurfaceMaps {
   const color: Draw = (c, s, r) => {
     fill(c, s, hex(base))
     if (urban) {
-      specks(c, s, r, 900, ['#4a505b', '#60666f', '#3d424b'], 1, 2)
-      blotches(c, s, r, 14, 'rgba(20,22,28,0.35)', 10, 40) // oil stains
-      c.strokeStyle = 'rgba(229,231,235,0.85)'
+      specks(c, s, r, 900, ['#5a616d', '#6f7783', '#4a505b'], 1, 2)
+      c.strokeStyle = 'rgba(240,244,250,0.9)'
       c.lineWidth = 3
       c.setLineDash([16, 12])
       c.beginPath()
@@ -199,31 +198,25 @@ export function groundSurface(biome: BiomeId, base: number): SurfaceMaps {
       c.lineTo(s, s / 2)
       c.stroke()
       c.setLineDash([])
-      c.fillStyle = '#6b7280'
+      c.fillStyle = '#8b95a8'
       c.fillRect(0, 0, s, 18)
       c.fillRect(0, 0, 18, s)
-      cracks(c, s, r, 10, 'rgba(25,27,32,0.7)')
       return
     }
     specks(c, s, r, 2200, GROUND_SPECKS[biome], 2, 5)
-    if (biome === 'tropical')
-      blotches(c, s, r, 18, 'rgba(110,80,40,0.25)', 8, 30) // worn dirt
-    if (biome === 'snow') blotches(c, s, r, 12, 'rgba(160,190,225,0.3)', 10, 34) // blue ice
     if (biome === 'desert') {
-      c.strokeStyle = 'rgba(160,110,50,0.25)'
+      c.strokeStyle = 'rgba(255,215,150,0.35)'
       for (let y = 0; y < s; y += 22) {
         c.beginPath()
         for (let x = 0; x <= s; x += 8) c.lineTo(x, y + Math.sin(x / 20) * 5)
         c.stroke()
       }
-      blotches(c, s, r, 10, 'rgba(120,70,30,0.2)', 10, 30)
     }
   }
   const height: Draw = (c, s, r) => {
     fill(c, s, '#808080')
     if (urban) {
       specks(c, s, r, 1600, ['#6a6a6a', '#9a9a9a'], 1, 2)
-      cracks(c, s, r, 10, '#303030', 2)
       c.fillStyle = '#b0b0b0'
       c.fillRect(0, 0, s, 18) // raised kerb
       c.fillRect(0, 0, 18, s)
@@ -250,8 +243,7 @@ export function groundSurface(biome: BiomeId, base: number): SurfaceMaps {
   const roughness: Draw = (c, s, r) => {
     const base = { tropical: 230, snow: 150, desert: 245, urban: 215 }[biome]
     fill(c, s, `rgb(${base},${base},${base})`)
-    if (biome === 'snow') blotches(c, s, r, 12, 'rgba(40,40,40,0.8)', 10, 34) // shiny ice
-    if (urban) blotches(c, s, r, 14, 'rgba(60,60,60,0.7)', 10, 40) // glossy oil
+    if (biome === 'snow') blotches(c, s, r, 12, 'rgba(40,40,40,0.5)', 10, 34) // shiny ice
     specks(c, s, r, 600, ['#c8c8c8', '#ffffff'], 1, 3)
   }
   return surface(
@@ -278,43 +270,27 @@ export function wallSurface(
     for (let i = 0; i < 2; i++)
       for (let j = 0; j < 2; j++) cb(16 + i * 64, 22 + j * 56, i, j)
   }
-  const color: Draw = (c, s, r) => {
+  const color: Draw = (c, s) => {
     fill(c, s, hex(wall))
-    specks(c, s, r, 500, ['rgba(0,0,0,0.08)', 'rgba(255,255,255,0.08)'], 1, 3)
-    blotches(c, s, r, 6, 'rgba(0,0,0,0.14)', 8, 24) // chipped paint / grime
-    const damp = c.createLinearGradient(0, s, 0, s - 28)
-    damp.addColorStop(0, 'rgba(30,20,10,0.35)')
-    damp.addColorStop(1, 'rgba(30,20,10,0)')
-    c.fillStyle = damp
-    c.fillRect(0, s - 28, s, 28)
     windows((x, y, i, j) => {
       c.fillStyle = glow && (i + j) % 2 === 0 ? '#ffe08a' : windowColor
       c.fillRect(x, y, 34, 30)
-      c.strokeStyle = 'rgba(255,255,255,0.5)'
+      c.strokeStyle = 'rgba(255,255,255,0.7)'
+      c.lineWidth = 3
       c.strokeRect(x, y, 34, 30)
-      // Rain streaks under each sill.
-      c.fillStyle = 'rgba(0,0,0,0.12)'
-      c.fillRect(x + 4, y + 31, 3, 10 + r() * 10)
-      c.fillRect(x + 24, y + 31, 2, 6 + r() * 10)
     })
-    cracks(c, s, r, 3, 'rgba(0,0,0,0.3)')
   }
-  const height: Draw = (c, s, r) => {
-    fill(c, s, '#909090')
-    specks(c, s, r, 900, ['#7a7a7a', '#a5a5a5'], 1, 3)
-    c.fillStyle = '#787878' // horizontal panel seams
-    for (let y = 0; y < s; y += 16) c.fillRect(0, y, s, 1)
+  const height: Draw = (c, s) => {
+    fill(c, s, '#808080')
     windows((x, y) => {
-      c.fillStyle = '#d0d0d0' // frame stands out
+      c.fillStyle = '#d8d8d8' // frame stands out
       c.fillRect(x - 3, y - 3, 40, 36)
       c.fillStyle = '#303030' // recessed glass
       c.fillRect(x, y, 34, 30)
     })
-    cracks(c, s, r, 3, '#404040', 2)
   }
-  const roughness: Draw = (c, s, r) => {
-    fill(c, s, '#e0e0e0')
-    specks(c, s, r, 300, ['#f8f8f8', '#c0c0c0'], 1, 4)
+  const roughness: Draw = (c, s) => {
+    fill(c, s, '#e8e8e8')
     windows((x, y) => {
       c.fillStyle = '#202020' // glass is glossy
       c.fillRect(x, y, 34, 30)
@@ -326,7 +302,7 @@ export function wallSurface(
     color,
     height,
     roughness,
-    4,
+    2,
     1,
   )
   if (glow)
@@ -336,7 +312,7 @@ export function wallSurface(
         (c, s) => {
           fill(c, s, '#000')
           windows((x, y, i, j) => {
-            c.fillStyle = (i + j) % 2 === 0 ? '#ffd27a' : '#1a2440'
+            c.fillStyle = (i + j) % 2 === 0 ? '#ffd27a' : '#22d3ee'
             c.fillRect(x, y, 34, 30)
           })
         },
@@ -375,25 +351,14 @@ export function grimeSurface(): SurfaceMaps {
 export function paintedMetalSurface(paint: number, seed = 7): SurfaceMaps {
   const color: Draw = (c, s, r) => {
     fill(c, s, hex(paint))
-    blotches(c, s, r, 10, 'rgba(90,60,30,0.35)', 4, 14) // mud
-    blotches(c, s, r, 5, 'rgba(140,60,20,0.35)', 2, 8) // rust
-    scratches(c, s, r, 40, 'rgba(220,220,220,0.35)')
-    const mud = c.createLinearGradient(0, s, 0, s * 0.6)
-    mud.addColorStop(0, 'rgba(70,50,30,0.5)')
-    mud.addColorStop(1, 'rgba(70,50,30,0)')
-    c.fillStyle = mud
-    c.fillRect(0, s * 0.6, s, s * 0.4)
+    specks(c, s, r, 300, ['rgba(255,255,255,0.12)', 'rgba(0,0,0,0.06)'], 1, 3)
+    scratches(c, s, r, 16, 'rgba(240,240,240,0.25)')
   }
   const height: Draw = (c, s, r) => {
     fill(c, s, '#808080')
-    scratches(c, s, r, 40, '#505050')
-    blotches(c, s, r, 12, 'rgba(255,255,255,0.25)', 2, 6) // dents
+    scratches(c, s, r, 16, '#606060')
   }
-  const roughness: Draw = (c, s, r) => {
-    fill(c, s, '#707070')
-    scratches(c, s, r, 40, '#e0e0e0')
-    blotches(c, s, r, 10, 'rgba(255,255,255,0.6)', 4, 14)
-  }
+  const roughness: Draw = (c, s) => fill(c, s, '#808080')
   return surface(128, seed, color, height, roughness, 3, 1)
 }
 
@@ -415,7 +380,6 @@ export function woodSurface(base: number, repeat: number): SurfaceMaps {
       c.bezierCurveTo(x + 3, s * 0.3, x - 3, s * 0.6, x + 1, s)
       c.stroke()
     }
-    blotches(c, s, r, 6, 'rgba(0,0,0,0.2)', 6, 20)
   }
   const height: Draw = (c, s, r) => {
     fill(c, s, '#909090')
@@ -431,9 +395,7 @@ export function woodSurface(base: number, repeat: number): SurfaceMaps {
 export function stoneSurface(base: number): SurfaceMaps {
   const color: Draw = (c, s, r) => {
     fill(c, s, hex(base))
-    specks(c, s, r, 900, ['rgba(0,0,0,0.15)', 'rgba(255,255,255,0.12)'], 1, 4)
-    blotches(c, s, r, 10, 'rgba(0,0,0,0.2)', 6, 20)
-    cracks(c, s, r, 4, 'rgba(0,0,0,0.35)')
+    specks(c, s, r, 700, ['rgba(255,255,255,0.18)', 'rgba(0,0,0,0.08)'], 1, 4)
   }
   const height: Draw = (c, s, r) => {
     fill(c, s, '#808080')

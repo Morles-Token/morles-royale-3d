@@ -11,16 +11,30 @@ type Props = {
   canEnter: boolean
   inVehicle: boolean
   nearDoor: boolean
+  crouching: boolean
+  nearHostage: boolean
+  rescuing: boolean
+  rescueProgress: number
   medkits: number
   healing: number
   weapons: [string, string | null]
   activeWeapon: number
 }
 
-type ControlId =
-  'joystick' | 'fire' | 'aim' | 'jump' | 'heal' | 'weapon1' | 'weapon2'
-type Position = { x: number; y: number }
-type Layout = Record<ControlId, Position>
+export type ControlId =
+  | 'joystick'
+  | 'fire'
+  | 'aim'
+  | 'jump'
+  | 'crouch'
+  | 'heal'
+  | 'weapon1'
+  | 'weapon2'
+  | 'interact'
+
+export type ControlLayout = { x: number; y: number; scale: number }
+export type HudLayout = Record<ControlId, ControlLayout>
+
 type ButtonHandlers = Pick<
   React.HTMLAttributes<HTMLButtonElement>,
   'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'
@@ -28,83 +42,181 @@ type ButtonHandlers = Pick<
 
 const JOY_R = 56
 const STORAGE_KEY = 'morles-touch-controls'
-const DEFAULT_LAYOUT: Layout = {
-  joystick: { x: 0.12, y: 0.78 },
-  fire: { x: 0.91, y: 0.73 },
-  aim: { x: 0.9, y: 0.4 },
-  jump: { x: 0.72, y: 0.78 },
-  heal: { x: 0.82, y: 0.58 },
-  weapon1: { x: 0.74, y: 0.42 },
-  weapon2: { x: 0.83, y: 0.32 },
+const MIN_SCALE = 0.6
+const MAX_SCALE = 1.8
+const CONTROL_IDS: ControlId[] = [
+  'joystick',
+  'fire',
+  'aim',
+  'jump',
+  'crouch',
+  'heal',
+  'weapon1',
+  'weapon2',
+  'interact',
+]
+// Nominal on-screen size of each control at scale 1, used by the resize grip.
+const CONTROL_BASE: Record<ControlId, number> = {
+  joystick: 112,
+  fire: 96,
+  aim: 56,
+  jump: 56,
+  crouch: 56,
+  heal: 56,
+  weapon1: 48,
+  weapon2: 48,
+  interact: 120,
+}
+const DEFAULT_LAYOUT: HudLayout = {
+  joystick: { x: 0.12, y: 0.78, scale: 1 },
+  fire: { x: 0.91, y: 0.73, scale: 1 },
+  aim: { x: 0.9, y: 0.4, scale: 1 },
+  jump: { x: 0.72, y: 0.78, scale: 1 },
+  crouch: { x: 0.62, y: 0.78, scale: 1 },
+  heal: { x: 0.82, y: 0.58, scale: 1 },
+  weapon1: { x: 0.74, y: 0.42, scale: 1 },
+  weapon2: { x: 0.83, y: 0.32, scale: 1 },
+  interact: { x: 0.5, y: 0.62, scale: 1 },
 }
 
-function isLayout(value: unknown): value is Layout {
-  if (!value || typeof value !== 'object') return false
-  return (Object.keys(DEFAULT_LAYOUT) as ControlId[]).every((id) => {
-    const position = (value as Layout)[id]
-    return (
-      position &&
-      Number.isFinite(position.x) &&
-      Number.isFinite(position.y) &&
-      position.x >= 0.04 &&
-      position.x <= 0.96 &&
-      position.y >= 0.08 &&
-      position.y <= 0.94
-    )
-  })
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, v))
+
+function loadLayout(): HudLayout {
+  if (typeof window === 'undefined') return DEFAULT_LAYOUT
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return DEFAULT_LAYOUT
+    const parsed = JSON.parse(raw) as Partial<
+      Record<ControlId, Partial<ControlLayout>>
+    >
+    const next: HudLayout = { ...DEFAULT_LAYOUT }
+    for (const id of CONTROL_IDS) {
+      const saved = parsed?.[id]
+      const sx = saved?.x
+      const sy = saved?.y
+      if (typeof sx === 'number' && typeof sy === 'number') {
+        next[id] = {
+          x: clamp(sx, 0.03, 0.97),
+          y: clamp(sy, 0.06, 0.95),
+          scale: clamp(saved?.scale ?? 1, MIN_SCALE, MAX_SCALE),
+        }
+      }
+    }
+    return next
+  } catch {
+    return DEFAULT_LAYOUT
+  }
+}
+
+function saveLayout(layout: HudLayout) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(layout))
+  } catch (error) {
+    console.error('No se pudo guardar la configuración táctil.', error)
+  }
 }
 
 /**
- * Android-first touch layout (Free Fire style): a movable joystick, drag-to-look,
- * and touch controls that can be positioned and saved by the player.
+ * Shared HUD layout: reads localStorage after mount (SSR safe), migrates old
+ * x/y-only layouts, and auto-saves changes with a small debounce.
  */
-export function TouchControls({
+export function useHudLayout() {
+  const [layout, setLayout] = useState<HudLayout>(DEFAULT_LAYOUT)
+  const loaded = useRef(false)
+  useEffect(() => {
+    // Loading browser storage after mount avoids a hydration mismatch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLayout(loadLayout())
+    loaded.current = true
+  }, [])
+  useEffect(() => {
+    if (!loaded.current) return
+    const t = setTimeout(() => saveLayout(layout), 250)
+    return () => clearTimeout(t)
+  }, [layout])
+  const update = (fn: (l: HudLayout) => HudLayout) => setLayout((l) => fn(l))
+  const save = () => saveLayout(layout)
+  const reset = () => {
+    setLayout(DEFAULT_LAYOUT)
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // Storage can be blocked; the in-memory defaults still apply.
+    }
+  }
+  return { layout, update, save, reset }
+}
+
+const PREVIEW_INPUT: GameInput = {
+  moveX: 0,
+  moveY: 0,
+  run: false,
+  fire: false,
+  aim: false,
+  jump: false,
+  interact: false,
+  interactHeld: false,
+  crouch: false,
+  heal: false,
+  weapon1: false,
+  weapon2: false,
+  lookDX: 0,
+  lookDY: 0,
+}
+
+type HudControlsProps = Props & {
+  layout: HudLayout
+  update: (fn: (l: HudLayout) => HudLayout) => void
+  editing: boolean
+}
+
+/**
+ * The actual touch overlay. It renders every control at its saved position and
+ * scale; in `editing` mode controls can be dragged and resized.
+ */
+function HudControls({
   input,
   canEnter,
   inVehicle,
   nearDoor,
+  crouching,
+  nearHostage,
+  rescuing,
+  rescueProgress,
   medkits,
   healing,
   weapons,
   activeWeapon,
-}: Props) {
+  layout,
+  update,
+  editing,
+}: HudControlsProps) {
   const [joy, setJoy] = useState<{
     x: number
     y: number
     dx: number
     dy: number
   } | null>(null)
-  const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT)
-  const [editing, setEditing] = useState(false)
-  const [storageError, setStorageError] = useState(false)
   const [aimOn, setAimOn] = useState(false)
   const joyId = useRef<number | null>(null)
   const drag = useRef<{ id: ControlId; pointerId: number } | null>(null)
+  const resize = useRef<{ id: ControlId; pointerId: number } | null>(null)
   const looks = useRef(new Map<number, { x: number; y: number }>())
   const root = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (!saved) return
-      const parsed: unknown = JSON.parse(saved)
-      // Loading browser storage after mount avoids a hydration mismatch.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (isLayout(parsed)) setLayout(parsed)
-    } catch (error) {
-      console.error('No se pudo cargar la configuración táctil.', error)
-    }
-  }, [])
 
   useEffect(() => {
     const t = setInterval(() => setAimOn(input.aim), 150)
     return () => clearInterval(t)
   }, [input])
 
+  const joyScale = layout.joystick.scale
+  const joyRadius = JOY_R * joyScale
+
   const positionStyle = (id: ControlId) => ({
     left: `${layout[id].x * 100}%`,
     top: `${layout[id].y * 100}%`,
-    transform: 'translate(-50%, -50%)',
+    transform: `translate(-50%, -50%) scale(${layout[id].scale})`,
   })
 
   const onDown = (e: React.PointerEvent) => {
@@ -118,7 +230,7 @@ export function TouchControls({
     const centerY = layout.joystick.y * rect.height
     if (
       joyId.current === null &&
-      Math.hypot(x - centerX, y - centerY) < JOY_R * 1.6
+      Math.hypot(x - centerX, y - centerY) < joyRadius * 1.6
     ) {
       joyId.current = e.pointerId
       setJoy({ x: centerX, y: centerY, dx: 0, dy: 0 })
@@ -129,18 +241,18 @@ export function TouchControls({
 
   const onMove = (e: React.PointerEvent) => {
     if (e.pointerId === joyId.current && joy) {
-      let dx =
-        e.clientX - (root.current?.getBoundingClientRect().left ?? 0) - joy.x
-      let dy =
-        e.clientY - (root.current?.getBoundingClientRect().top ?? 0) - joy.y
+      const rect = root.current?.getBoundingClientRect()
+      if (!rect) return
+      let dx = e.clientX - rect.left - joy.x
+      let dy = e.clientY - rect.top - joy.y
       const len = Math.hypot(dx, dy)
-      input.run = len > JOY_R * 0.92
-      if (len > JOY_R) {
-        dx = (dx / len) * JOY_R
-        dy = (dy / len) * JOY_R
+      input.run = len > joyRadius * 0.92
+      if (len > joyRadius) {
+        dx = (dx / len) * joyRadius
+        dy = (dy / len) * joyRadius
       }
-      input.moveX = dx / JOY_R
-      input.moveY = -dy / JOY_R
+      input.moveX = dx / joyRadius
+      input.moveY = -dy / joyRadius
       setJoy({ ...joy, dx, dy })
       return
     }
@@ -162,30 +274,47 @@ export function TouchControls({
     looks.current.delete(e.pointerId)
   }
 
-  const startDrag = (
-    id: ControlId,
-    e: React.PointerEvent<HTMLButtonElement>,
-  ) => {
+  const startDrag = (id: ControlId, e: React.PointerEvent<HTMLElement>) => {
     e.stopPropagation()
     e.preventDefault()
     drag.current = { id, pointerId: e.pointerId }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
 
-  const dragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const dragMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!editing || drag.current?.pointerId !== e.pointerId) return
     const rect = root.current?.getBoundingClientRect()
     if (!rect) return
     const id = drag.current.id
-    const x = Math.max(
-      0.04,
-      Math.min(0.96, (e.clientX - rect.left) / rect.width),
-    )
-    const y = Math.max(
-      0.08,
-      Math.min(0.94, (e.clientY - rect.top) / rect.height),
-    )
-    setLayout((current) => ({ ...current, [id]: { x, y } }))
+    const x = clamp((e.clientX - rect.left) / rect.width, 0.03, 0.97)
+    const y = clamp((e.clientY - rect.top) / rect.height, 0.06, 0.95)
+    update((current) => ({ ...current, [id]: { ...current[id], x, y } }))
+  }
+
+  const startResize = (id: ControlId, e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    resize.current = { id, pointerId: e.pointerId }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const resizeMove = (e: React.PointerEvent<HTMLElement>) => {
+    const r = resize.current
+    if (!r || r.pointerId !== e.pointerId) return
+    const rect = root.current?.getBoundingClientRect()
+    if (!rect) return
+    const cx = layout[r.id].x * rect.width
+    const cy = layout[r.id].y * rect.height
+    const dist = Math.hypot(e.clientX - rect.left - cx, e.clientY - rect.top - cy)
+    const scale = clamp(dist / (CONTROL_BASE[r.id] / 2), MIN_SCALE, MAX_SCALE)
+    update((current) => ({
+      ...current,
+      [r.id]: { ...current[r.id], scale },
+    }))
+  }
+
+  const endResize = () => {
+    resize.current = null
   }
 
   const bindControl = (
@@ -236,68 +365,42 @@ export function TouchControls({
     },
   })
 
-  const handleSave = () => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(layout))
-      setStorageError(false)
-      setEditing(false)
-    } catch (error) {
-      console.error('No se pudo guardar la configuración táctil.', error)
-      setStorageError(true)
-    }
-  }
+  const holdInteract = (): ButtonHandlers => ({
+    onPointerDown: (e) => {
+      e.stopPropagation()
+      ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+      input.interact = true
+      input.interactHeld = true
+    },
+    onPointerUp: () => {
+      input.interactHeld = false
+    },
+    onPointerCancel: () => {
+      input.interactHeld = false
+    },
+  })
 
-  const handleReset = () => {
-    setLayout(DEFAULT_LAYOUT)
-    try {
-      localStorage.removeItem(STORAGE_KEY)
-      setStorageError(false)
-    } catch (error) {
-      console.error('No se pudo reiniciar la configuración táctil.', error)
-      setStorageError(true)
-    }
-  }
+  const interactLabel = rescuing
+    ? 'RESCATANDO…'
+    : nearHostage
+      ? 'RESCATAR (mantén)'
+      : inVehicle
+        ? 'BAJAR'
+        : nearDoor
+          ? 'ABRIR PUERTA'
+          : canEnter
+            ? 'SUBIR AL JEEP'
+            : 'ACCIÓN'
 
   return (
     <div
       ref={root}
-      className="absolute inset-0 z-10"
+      className="absolute inset-0 z-10 touch-none"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
-      <div className="pointer-events-auto absolute left-3 top-32 flex gap-2">
-        {!editing ? (
-          <button
-            onClick={() => setEditing(true)}
-            className="rounded-md border border-white/40 bg-black/60 px-3 py-2 text-xs font-bold text-white"
-          >
-            EDITAR CONTROLES
-          </button>
-        ) : (
-          <>
-            <button
-              onClick={handleSave}
-              className="rounded-md bg-emerald-500 px-3 py-2 text-xs font-bold text-white"
-            >
-              GUARDAR
-            </button>
-            <button
-              onClick={handleReset}
-              className="rounded-md bg-white/20 px-3 py-2 text-xs font-bold text-white"
-            >
-              REINICIAR
-            </button>
-          </>
-        )}
-      </div>
-      {storageError && (
-        <p className="pointer-events-none absolute left-3 top-44 rounded bg-red-950/80 px-2 py-1 text-xs text-white">
-          No se pudo guardar la configuración
-        </p>
-      )}
-
       <div
         className="pointer-events-none absolute"
         style={positionStyle('joystick')}
@@ -306,7 +409,10 @@ export function TouchControls({
           <div className="relative flex size-28 items-center justify-center rounded-full border-2 border-white/40 bg-white/10">
             <div
               className="absolute size-12 rounded-full bg-white/70 shadow-lg"
-              style={{ left: JOY_R - 24 + joy.dx, top: JOY_R - 24 + joy.dy }}
+              style={{
+                left: JOY_R - 24 + joy.dx / joyScale,
+                top: JOY_R - 24 + joy.dy / joyScale,
+              }}
             />
           </div>
         ) : (
@@ -362,6 +468,20 @@ export function TouchControls({
       </button>
       <button
         {...bindControl(
+          'crouch',
+          tap(() => (input.crouch = true)),
+        )}
+        style={positionStyle('crouch')}
+        className={cn(
+          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/50 text-[10px] font-bold leading-tight text-white active:bg-white/30',
+          crouching ? 'bg-amber-500/80' : 'bg-black/40',
+          editing && 'ring-2 ring-amber-300',
+        )}
+      >
+        AGACHAR
+      </button>
+      <button
+        {...bindControl(
           'heal',
           tap(() => (input.heal = true)),
         )}
@@ -401,14 +521,156 @@ export function TouchControls({
         </button>
       ))}
 
-      {(canEnter || inVehicle || nearDoor) && !editing && (
+      {(editing || canEnter || inVehicle || nearDoor || nearHostage) && (
         <button
-          {...tap(() => (input.interact = true))}
-          className="pointer-events-auto absolute bottom-40 left-1/2 -translate-x-1/2 rounded-md border-2 border-white/60 bg-amber-500/90 px-6 py-3 font-display text-sm text-black shadow-xl"
+          {...bindControl('interact', holdInteract())}
+          style={positionStyle('interact')}
+          className={cn(
+            'pointer-events-auto absolute rounded-md border-2 border-white/60 bg-amber-500/90 px-6 py-3 font-display text-sm text-black shadow-xl',
+            rescuing && 'bg-emerald-500/90',
+            editing && 'ring-2 ring-amber-300',
+          )}
         >
-          {inVehicle ? 'BAJAR' : nearDoor ? 'ABRIR PUERTA' : 'SUBIR AL JEEP'}
+          {interactLabel}
+          {rescuing && (
+            <span className="absolute -bottom-1.5 left-1/2 h-1 w-16 -translate-x-1/2 overflow-hidden rounded bg-black/50">
+              <span
+                className="block h-full bg-emerald-400"
+                style={{ width: `${Math.round(rescueProgress * 100)}%` }}
+              />
+            </span>
+          )}
         </button>
       )}
+
+      {editing &&
+        CONTROL_IDS.map((id) => (
+          <span
+            key={`grip-${id}`}
+            onPointerDown={(e) => startResize(id, e)}
+            onPointerMove={resizeMove}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="pointer-events-auto absolute z-30 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-black/40 bg-amber-300 text-[11px] font-black text-black shadow-lg"
+            style={{
+              left: `calc(${layout[id].x * 100}% + ${(CONTROL_BASE[id] / 2) * layout[id].scale}px)`,
+              top: `calc(${layout[id].y * 100}% + ${(CONTROL_BASE[id] / 2) * layout[id].scale}px)`,
+            }}
+            aria-label={`Ajustar tamaño de ${id}`}
+          >
+            ⤡
+          </span>
+        ))}
+    </div>
+  )
+}
+
+/**
+ * In-match touch overlay with a small editor (drag to move, gold dot to
+ * resize). The layout is shared with the lobby editor and saved locally.
+ */
+export function TouchControls(props: Props) {
+  const { layout, update, save, reset } = useHudLayout()
+  const [editing, setEditing] = useState(false)
+
+  return (
+    <div className="absolute inset-0 z-10">
+      <div className="pointer-events-auto absolute left-3 top-32 z-20 flex gap-2">
+        {!editing ? (
+          <button
+            onClick={() => setEditing(true)}
+            className="rounded-md border border-white/40 bg-black/60 px-3 py-2 text-xs font-bold text-white"
+          >
+            EDITAR CONTROLES
+          </button>
+        ) : (
+          <>
+            <button
+              onClick={() => {
+                save()
+                setEditing(false)
+              }}
+              className="rounded-md bg-emerald-500 px-3 py-2 text-xs font-bold text-white"
+            >
+              GUARDAR
+            </button>
+            <button
+              onClick={() => reset()}
+              className="rounded-md bg-white/20 px-3 py-2 text-xs font-bold text-white"
+            >
+              REINICIAR
+            </button>
+          </>
+        )}
+      </div>
+      {editing && (
+        <p className="pointer-events-none absolute left-3 top-44 z-20 max-w-60 rounded bg-black/70 px-2 py-1 text-[11px] leading-snug text-white">
+          Arrastra cada botón para moverlo y usa el punto dorado para cambiar
+          su tamaño.
+        </p>
+      )}
+      <HudControls {...props} layout={layout} update={update} editing={editing} />
+    </div>
+  )
+}
+
+/**
+ * Full-screen HUD editor available from the lobby on any device (mouse or
+ * touch). Changes persist automatically in localStorage.
+ */
+export function HudEditor({ onClose }: { onClose: () => void }) {
+  const { layout, update, save, reset } = useHudLayout()
+
+  return (
+    <div className="fixed inset-0 z-[60] overflow-hidden bg-[radial-gradient(ellipse_at_center,#243b2b,#0b0f1a_75%)]">
+      <div className="pointer-events-none absolute inset-0 bg-[url('/img/urban.png')] bg-cover bg-center opacity-20" />
+      <div className="pointer-events-auto absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-3 bg-black/60 p-3 backdrop-blur-sm">
+        <div>
+          <p className="font-display text-lg text-white">Personaliza tu HUD</p>
+          <p className="max-w-xl text-[11px] leading-snug text-white/70">
+            Arrastra los botones para moverlos y usa el punto dorado para
+            agrandarlos o reducirlos. Todo se guarda automáticamente en este
+            dispositivo.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => reset()}
+            className="rounded-md bg-white/15 px-3 py-2 text-xs font-bold text-white"
+          >
+            REINICIAR
+          </button>
+          <button
+            onClick={() => {
+              save()
+              onClose()
+            }}
+            className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-white"
+          >
+            LISTO
+          </button>
+        </div>
+      </div>
+      <HudControls
+        input={PREVIEW_INPUT}
+        canEnter={false}
+        inVehicle={false}
+        nearDoor={false}
+        crouching={false}
+        nearHostage={false}
+        rescuing={false}
+        rescueProgress={0}
+        medkits={0}
+        healing={0}
+        weapons={['Pistola M9', null]}
+        activeWeapon={0}
+        layout={layout}
+        update={update}
+        editing
+      />
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 text-center text-[11px] text-white/60">
+        Los cambios se aplican al HUD táctil de la partida en este dispositivo.
+      </div>
     </div>
   )
 }
@@ -435,7 +697,16 @@ export function useKeyboardMouse(
       unlockAudio()
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return
       if (e.code === 'Space') input.jump = true
-      if (e.code === 'KeyE' || e.code === 'KeyF') input.interact = true
+      if (e.code === 'KeyE' || e.code === 'KeyF') {
+        input.interact = true
+        input.interactHeld = true
+      }
+      if (
+        e.code === 'ControlLeft' ||
+        e.code === 'ControlRight' ||
+        e.code === 'KeyC'
+      )
+        input.crouch = true
       if (e.code === 'KeyH' || e.code === 'Digit4') input.heal = true
       if (e.code === 'Digit1') input.weapon1 = true
       if (e.code === 'Digit2') input.weapon2 = true
@@ -443,6 +714,7 @@ export function useKeyboardMouse(
       sync()
     }
     const ku = (e: KeyboardEvent) => {
+      if (e.code === 'KeyE' || e.code === 'KeyF') input.interactHeld = false
       keys.delete(e.code)
       sync()
     }
@@ -469,6 +741,7 @@ export function useKeyboardMouse(
       keys.clear()
       sync()
       input.fire = input.aim = false
+      input.interactHeld = false
     }
     window.addEventListener('keydown', kd)
     window.addEventListener('keyup', ku)

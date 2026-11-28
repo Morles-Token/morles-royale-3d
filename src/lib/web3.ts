@@ -115,6 +115,11 @@ function injectedFallback(): Eip1193 | null {
 
 export async function connectWallet(): Promise<WalletState> {
   if (current) return { address: current.address, label: current.label }
+  if (isMobileDevice() && !hasInjectedWallet()) {
+    throw new PaymentError(
+      'En el móvil abre el juego dentro de Trust Wallet o SafePal (navegador DApp) para conectar tu wallet.',
+    )
+  }
   try {
     const onboard = await getOnboard()
     const wallets = await onboard.connectWallet()
@@ -225,9 +230,53 @@ export function paymentErrorMessage(e: unknown) {
 
 export const PRICE_LABEL = `COMPRAR AHORA POR ${PRICE_MLC} ${MLC_TOKEN.symbol}`
 
-/** Deep link that opens the current page inside Trust Wallet's dApp browser (Android/iOS). */
-export function trustDeepLink(url: string) {
-  return `https://link.trustwallet.com/open_url?coin_id=20000714&url=${encodeURIComponent(url)}`
+/** True on phones/tablets, where injected providers are normally absent. */
+export function isMobileDevice() {
+  if (typeof navigator === 'undefined') return false
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+}
+
+/** True when the page already runs inside a wallet's in-app browser. */
+export function hasInjectedWallet() {
+  return injectedFallback() !== null
+}
+
+export type MobileWalletId = 'trust' | 'safepal' | 'metamask'
+
+export type MobileWallet = {
+  id: MobileWalletId
+  label: string
+  link: (url: string) => string
+}
+
+/**
+ * Deep links that open this page inside each wallet's dApp browser, where the
+ * provider IS injected. Docs: link.trustwallet.com, link.safepal.io, link.metamask.io.
+ */
+export const MOBILE_WALLETS: MobileWallet[] = [
+  {
+    id: 'trust',
+    label: 'Trust Wallet',
+    link: (url) =>
+      `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(url)}`,
+  },
+  {
+    id: 'safepal',
+    label: 'SafePal',
+    link: (url) =>
+      `https://link.safepal.io/wallet/openurl?url=${encodeURIComponent(url)}`,
+  },
+  {
+    id: 'metamask',
+    label: 'MetaMask',
+    link: (url) =>
+      `https://link.metamask.io/dapp/${url.replace(/^https?:\/\//, '')}`,
+  },
+]
+
+/** Opens the current page inside the chosen wallet's dApp browser. */
+export function openInWallet(wallet: MobileWallet, url = window.location.href) {
+  window.location.href = wallet.link(url)
 }
 
 export const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`

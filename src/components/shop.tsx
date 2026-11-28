@@ -12,11 +12,13 @@ import { CATEGORY_WALLETS, MLC_TOKEN, SHOP_ITEMS } from '@/game/fixtures'
 import type { ShopCategory, ShopItem } from '@/game/fixtures'
 import { equip, owns, recordPurchase, useInventory } from '@/game/inventory'
 import {
+  MOBILE_WALLETS,
   PRICE_LABEL,
+  hasInjectedWallet,
+  isMobileDevice,
   payMlc,
   paymentErrorMessage,
   shortAddress,
-  trustDeepLink,
 } from '@/lib/web3'
 import { cn } from '@/lib/utils'
 
@@ -181,39 +183,29 @@ function MobileWalletHint() {
   const [show, setShow] = useState(false)
   const [url, setUrl] = useState('')
   useEffect(() => {
-    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent)
-    setShow(mobile && !(window as { ethereum?: unknown }).ethereum)
+    setShow(isMobileDevice() && !hasInjectedWallet())
     setUrl(window.location.href)
   }, [])
   if (!show) return null
   return (
     <div className="rounded-lg border border-accent/40 bg-accent/10 p-4 text-sm">
       <p className="mb-2 flex items-center gap-2 font-bold text-accent">
-        <Smartphone className="size-4" /> ¿Juegas en Android?
+        <Smartphone className="size-4" /> Paga desde tu wallet en el móvil
       </p>
       <p className="mb-3 text-muted-foreground">
-        Para firmar el pago abre Morles Royale dentro del navegador DApp de tu
-        wallet (SafePal, Trust Wallet o Binance Web3 Wallet).
+        Los navegadores móviles no inyectan la wallet. Abre Morles Royale
+        dentro del navegador DApp de tu wallet para conectar y pagar con MLC.
       </p>
       <div className="flex flex-wrap gap-2">
-        <a
-          href={trustDeepLink(url)}
-          className="inline-flex items-center gap-1 rounded-md bg-sky-500 px-3 py-2 font-bold text-white"
-        >
-          Abrir en Trust Wallet <ExternalLink className="size-3.5" />
-        </a>
-        <button
-          onClick={() => {
-            navigator.clipboard?.writeText(url)
-            toast.success('Enlace copiado', {
-              description:
-                'Pégalo en el navegador DApp de SafePal o Binance Web3 Wallet',
-            })
-          }}
-          className="rounded-md bg-secondary px-3 py-2 font-bold"
-        >
-          Copiar enlace para SafePal / Binance
-        </button>
+        {MOBILE_WALLETS.map((w) => (
+          <a
+            key={w.id}
+            href={w.link(url)}
+            className="inline-flex items-center gap-1 rounded-md bg-sky-500 px-3 py-2 font-bold text-white"
+          >
+            Abrir en {w.label} <ExternalLink className="size-3.5" />
+          </a>
+        ))}
       </div>
     </div>
   )

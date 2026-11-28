@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { CharacterDef } from './fixtures'
 
-export type AnimState = 'idle' | 'walk' | 'run' | 'drive' | 'dead'
+export type AnimState = 'idle' | 'walk' | 'run' | 'drive' | 'dead' | 'sit'
 
 // Blocky low-poly humanoid with pivoted limbs so animation is pure rotation.
 export class Humanoid {
@@ -27,11 +27,13 @@ export class Humanoid {
 
   state: AnimState = 'idle'
   aiming = false
+  crouching = false
   private phase = 0
   private recoilT = 0
   private hitT = 0
   private hitDir = 1
   private deathT = 0
+  private crouchT = 0
 
   constructor(def: CharacterDef, gunColor = 0x333333) {
     const mat = (c: number) => {
@@ -168,6 +170,11 @@ export class Humanoid {
     this.deathT = 0
   }
 
+  /** Wounded/sitting pose used by the rescued hostage. */
+  sit() {
+    this.state = 'sit'
+  }
+
   update(dt: number, speed: number) {
     if (this.state === 'dead') {
       this.deathT = Math.min(1, this.deathT + dt * 2.5)
@@ -184,22 +191,42 @@ export class Humanoid {
     const lerp = (cur: number, target: number) =>
       cur + (target - cur) * Math.min(1, dt * 14)
 
+    if (this.state === 'sit') {
+      this.legL.rotation.x = lerp(this.legL.rotation.x, -1.35)
+      this.legR.rotation.x = lerp(this.legR.rotation.x, -1.35)
+      this.kneeL.rotation.x = lerp(this.kneeL.rotation.x, 1.0)
+      this.kneeR.rotation.x = lerp(this.kneeR.rotation.x, 1.0)
+      this.hips.position.y = lerp(this.hips.position.y, 0.42)
+      this.torso.rotation.x = lerp(this.torso.rotation.x, -0.18)
+      this.head.rotation.x = lerp(this.head.rotation.x, 0.1)
+      this.armL.rotation.x = lerp(this.armL.rotation.x, -0.6)
+      this.armR.rotation.x = lerp(this.armR.rotation.x, -0.6)
+      this.recoilT = Math.max(0, this.recoilT - dt * 7)
+      this.hitT = Math.max(0, this.hitT - dt * 4)
+      return
+    }
+
+    const crouchTarget = this.crouching ? 1 : 0
+    this.crouchT = lerp(this.crouchT, crouchTarget)
+    const crouch = this.crouchT
+
     this.legL.rotation.x = lerp(this.legL.rotation.x, s * amp)
     this.legR.rotation.x = lerp(this.legR.rotation.x, -s * amp)
     this.kneeL.rotation.x = lerp(
       this.kneeL.rotation.x,
-      Math.max(0, -s) * amp * 1.2,
+      Math.max(0, -s) * amp * 1.2 + crouch * 0.9,
     )
     this.kneeR.rotation.x = lerp(
       this.kneeR.rotation.x,
-      Math.max(0, s) * amp * 1.2,
+      Math.max(0, s) * amp * 1.2 + crouch * 0.9,
     )
     this.hips.position.y =
-      0.95 +
+      0.95 -
+      crouch * 0.34 +
       (moving ? Math.abs(Math.cos(this.phase)) * (running ? 0.08 : 0.04) : 0)
     this.torso.rotation.x = lerp(
       this.torso.rotation.x,
-      running && !this.aiming ? 0.22 : 0.05,
+      (running && !this.aiming ? 0.22 : 0.05) + crouch * 0.22,
     )
 
     // Arms: two-hand rifle hold; running without aiming swings the gun low.
