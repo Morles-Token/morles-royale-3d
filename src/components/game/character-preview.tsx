@@ -24,6 +24,8 @@ export function CharacterPreview({
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
       renderer.setSize(el.clientWidth, el.clientHeight)
       renderer.outputColorSpace = THREE.SRGBColorSpace
+      renderer.toneMapping = THREE.NeutralToneMapping
+      renderer.toneMappingExposure = 1.05
       el.appendChild(renderer.domElement)
       const scene = new THREE.Scene()
       const cam = new THREE.PerspectiveCamera(
@@ -41,7 +43,12 @@ export function CharacterPreview({
       rim.position.set(-3, 2, -3)
       scene.add(key, rim)
       const base = CHARACTERS.find((c) => c.id === characterId) ?? CHARACTERS[0]
-      const h = new Humanoid(shirt ? { ...base, shirt } : base)
+      const skin = Math.max(0, CHARACTERS.findIndex((c) => c.id === base.id)) % 4
+      const h = new Humanoid(
+        shirt ? { ...base, shirt } : base,
+        0x333333,
+        skin,
+      )
       scene.add(h.root)
       const disc = new THREE.Mesh(
         new THREE.CylinderGeometry(1, 1.1, 0.1, 40),

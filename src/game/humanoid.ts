@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { loadAvatar } from './avatar'
+import type { AvatarAsset } from './avatar'
 import type { CharacterDef } from './fixtures'
 
 export type AnimState = 'idle' | 'walk' | 'run' | 'drive' | 'dead' | 'sit'
@@ -34,8 +37,21 @@ export class Humanoid {
   private hitDir = 1
   private deathT = 0
   private crouchT = 0
+  private avatar: {
+    scene: THREE.Group
+    mixer: THREE.AnimationMixer
+    actions: Partial<Record<'idle' | 'run' | 'jump', THREE.AnimationAction>>
+    current: THREE.AnimationAction | null
+    baseScale: number
+    deathT: number
+  } | null = null
 
-  constructor(def: CharacterDef, gunColor = 0x333333) {
+  constructor(
+    def: CharacterDef,
+    gunColor = 0x333333,
+    skinIndex?: number,
+    useAvatar = true,
+  ) {
     const mat = (c: number) => {
       const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })
       this.materials.push(m)
@@ -117,18 +133,23 @@ export class Humanoid {
       roughness: 0.4,
       metalness: 0.5,
     })
-    const g1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.7), gunM)
-    const g2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), gunM)
-    g2.position.set(0, -0.12, -0.1)
-    const g3 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), gunM)
-    g3.position.set(0, 0.02, 0.48)
+    const g1 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.6), gunM)
+    const g2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.07), gunM)
+    g2.position.set(0, -0.11, -0.12)
+    const g3 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.26), gunM)
+    g3.position.set(0, 0.02, 0.42)
     this.gunBody = g1
     this.gunTip = g3
     this.gun.add(g1, g2, g3)
-    this.muzzle.position.set(0, 0.02, 0.65)
+    this.muzzle.position.set(0, 0.02, 0.58)
     this.gun.add(this.muzzle)
     this.handR.attach(this.gun)
-    this.gun.position.set(-0.02, 0.04, 0.22)
+    // Held slightly forward and to the right so it never clips the torso.
+    this.gun.position.set(0.02, -0.02, 0.28)
+    if (useAvatar)
+      loadAvatar().then((asset) => {
+        if (asset && !this.avatar) this.installAvatar(asset, skinIndex)
+      })
   }
 
   setGunColor(c: number) {
@@ -142,18 +163,18 @@ export class Humanoid {
   setGunProfile(weaponId: string) {
     const len =
       weaponId === 'sniper'
-        ? 1.6
+        ? 1.3
         : weaponId === 'shotgun'
-          ? 1.3
+          ? 1.15
           : weaponId === 'smg'
-            ? 0.8
+            ? 0.72
             : weaponId === 'pistol'
-              ? 0.62
-              : 1
+              ? 0.55
+              : 0.9
     this.gunBody.scale.z = len
     this.gunTip.scale.z = len
-    this.gunTip.position.z = 0.48 * len
-    this.muzzle.position.z = 0.65 * len
+    this.gunTip.position.z = 0.42 * len
+    this.muzzle.position.z = 0.58 * len
   }
 
   recoil(strength = 1) {
@@ -175,13 +196,165 @@ export class Humanoid {
     this.state = 'sit'
   }
 
+  private installAvatar(asset: AvatarAsset, skinIndex?: number) {
+    // Deep-clone so every character gets its own skeleton (SkeletonUtils
+    // re-binds the SkinnedMesh to the cloned bones).
+    const scene = cloneSkinned(asset.scene) as THREE.Group
+
+    // Scale to the procedural character's height and ground the feet.
+    const box = new THREE.Box3().setFromObject(scene)
+    const size = box.getSize(new THREE.Vector3())
+    const baseScale = size.y > 0 ? 1.8 / size.y : 1
+    scene.scale.setScalar(baseScale)
+    const box2 = new THREE.Box3().setFromObject(scene)
+    scene.position.y -= box2.min.y
+
+    // Per-instance materials + the Kenney skin atlas as the body texture.
+    const skinTex =
+      skinIndex !== undefined && asset.skins.length
+        ? asset.skins[skinIndex % asset.skins.length]
+        : undefined
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return
+      if (Array.isArray(o.material)) {
+        o.material = o.material.map((m) => m.clone())
+      } else {
+        o.material = o.material.clone()
+      }
+      if (!skinTex) return
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if ('map' in m) {
+          m.map = skinTex
+          m.color.set(0xffffff)
+          m.needsUpdate = true
+        }
+      }
+    })
+
+    const mixer = new THREE.AnimationMixer(scene)
+    const actions: Partial<
+      Record<'idle' | 'run' | 'jump', THREE.AnimationAction>
+    > = {}
+    for (const key of ['idle', 'run', 'jump'] as const) {
+      const clip = asset.clips[key]
+      if (!clip) continue
+      // Diagnose binding: count how many tracks find a bone in this scene.
+      const bound = clip.tracks.filter((t) =>
+        scene.getObjectByName(t.name.split('.')[0]),
+      ).length
+      console.info(
+        '[avatar] clip ' + key + ': ' + bound + '/' + clip.tracks.length + ' tracks con hueso',
+      )
+      actions[key] = mixer.clipAction(clip)
+    }
+
+    this.root.remove(this.body)
+    this.root.add(scene)
+
+    // Hold the weapon in the right hand (fallback to a chest anchor).
+    const hand = scene.getObjectByName('RightHand')
+    if (hand) {
+      hand.add(this.gun)
+      // Kenney rig data (verified): hand +X = -Z (back), +Y = -X (out),
+      // +Z = +Y (up). This basis puts the barrel (+Z) forward and the gun's
+      // top (+Y) upward, with the grip roughly in the palm.
+      const basis = new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(0, -1, 0),
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(-1, 0, 0),
+      )
+      this.gun.quaternion.setFromRotationMatrix(basis)
+      // Put the grip (not the gun's centre) in the palm: the grip sits at
+      // gun-local (0, -0.11, -0.12), which maps to hand-local (0.12, 0, -0.11).
+      this.gun.position.set(-0.12, 0.04, 0.11)
+    } else {
+      scene.add(this.gun)
+      this.gun.quaternion.identity()
+      this.gun.position.set(0.25, 1.15, 0.4)
+    }
+    console.info(
+      '[avatar] instalado:',
+      'hand=' + (hand ? 'RightHand' : 'sin mano'),
+    )
+
+    this.avatar = {
+      scene,
+      mixer,
+      actions,
+      current: null,
+      baseScale,
+      deathT: 0,
+    }
+  }
+
+  private updateAvatar(dt: number, speed: number) {
+    const a = this.avatar!
+    let target: THREE.AnimationAction | undefined
+    let timeScale = 1
+
+    if (this.state === 'dead') {
+      a.deathT = Math.min(1, a.deathT + dt * 2.5)
+      a.scene.rotation.x = -a.deathT * Math.PI * 0.5
+      a.mixer.update(dt)
+      return
+    }
+    if (this.state === 'sit') {
+      target = a.actions.idle
+      a.scene.rotation.x = -1.1
+      a.scene.position.y = -0.35
+    } else if (this.state === 'drive') {
+      target = a.actions.idle
+      a.scene.rotation.x = 0
+    } else if (this.state === 'run') {
+      target = a.actions.run ?? a.actions.idle
+      timeScale = 0.9 + speed * 0.3
+    } else if (this.state === 'walk') {
+      target = a.actions.run ?? a.actions.idle
+      timeScale = 0.4 + speed * 0.35
+    } else {
+      target = a.actions.idle
+    }
+
+    if (target) {
+      if (a.current !== target) {
+        target.reset().fadeIn(0.15).play()
+        if (a.current) a.current.fadeOut(0.15)
+        a.current = target
+      } else if (!target.isRunning()) {
+        target.play()
+      }
+      target.timeScale = timeScale
+    }
+    a.mixer.update(dt)
+
+    // Crouch: shrink vertically so the head drops while feet stay grounded.
+    const crouchTarget = this.crouching ? 1 : 0
+    this.crouchT = THREE.MathUtils.lerp(
+      this.crouchT,
+      crouchTarget,
+      Math.min(1, dt * 14),
+    )
+    a.scene.scale.y = a.baseScale * (1 - 0.3 * this.crouchT)
+    a.scene.scale.x = a.baseScale
+    a.scene.scale.z = a.baseScale
+
+    this.gun.rotation.x = -this.recoilT * 0.3
+    this.recoilT = Math.max(0, this.recoilT - dt * 7)
+  }
+
   update(dt: number, speed: number) {
+    if (this.avatar) {
+      this.updateAvatar(dt, speed)
+      return
+    }
     if (this.state === 'dead') {
       this.deathT = Math.min(1, this.deathT + dt * 2.5)
       this.body.rotation.x = -this.deathT * Math.PI * 0.5
       this.body.position.y = this.deathT * 0.15
       return
     }
+    // Hidden in the seated poses (hostage / driving).
+    this.gun.visible = this.state !== 'sit' && this.state !== 'drive'
     const running = this.state === 'run'
     const moving = this.state === 'walk' || running
     const rate = running ? 11 : 7
@@ -257,8 +430,18 @@ export class Humanoid {
       m.color.copy(this.baseColors[i]).lerp(new THREE.Color(0xff2020), h * 0.8),
     )
     if (this.state === 'drive') {
-      this.legL.rotation.x = this.legR.rotation.x = -1.5
-      this.kneeL.rotation.x = this.kneeR.rotation.x = 1.5
+      // Seated driving pose: hips low, legs forward, hands on the wheel.
+      this.hips.position.y = lerp(this.hips.position.y, 0.55)
+      this.legL.rotation.x = lerp(this.legL.rotation.x, -1.35)
+      this.legR.rotation.x = lerp(this.legR.rotation.x, -1.35)
+      this.kneeL.rotation.x = lerp(this.kneeL.rotation.x, 0.85)
+      this.kneeR.rotation.x = lerp(this.kneeR.rotation.x, 0.85)
+      this.torso.rotation.x = lerp(this.torso.rotation.x, -0.05)
+      this.armR.rotation.x = lerp(this.armR.rotation.x, -1.5)
+      this.armL.rotation.x = lerp(this.armL.rotation.x, -1.5)
+      this.armR.rotation.z = lerp(this.armR.rotation.z, 0.3)
+      this.armL.rotation.z = lerp(this.armL.rotation.z, -0.3)
+      this.foreR.rotation.x = lerp(this.foreR.rotation.x, -0.4)
     }
 
     this.recoilT = Math.max(0, this.recoilT - dt * 7)

@@ -192,7 +192,7 @@ export class Game {
   private composer: EffectComposer
   private bloom: UnrealBloomPass
   private scene = new THREE.Scene()
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1400)
+  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000)
   private timer = new THREE.Timer()
   private sun: THREE.DirectionalLight
   private hemi: THREE.HemisphereLight
@@ -274,8 +274,20 @@ export class Game {
   private hostage: {
     h: Humanoid
     pos: THREE.Vector3
+    island: IslandDef
     rescued: boolean
   } | null = null
+  private hills: { x: number; z: number; r: number; h: number }[] = []
+  private groundMeshes: THREE.Mesh[] = []
+  private birds: {
+    group: THREE.Group
+    wingL: THREE.Mesh
+    wingR: THREE.Mesh
+    radius: number
+    angle: number
+    speed: number
+    height: number
+  }[] = []
 
   private get weapon() {
     return this.weapons[this.activeWeapon]!
@@ -307,8 +319,8 @@ export class Game {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.NeutralToneMapping
-    this.renderer.toneMappingExposure = 1.1
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 0.8
     container.appendChild(this.renderer.domElement)
     this.renderer.domElement.style.touchAction = 'none'
 
@@ -342,7 +354,7 @@ export class Game {
     this.composer.addPass(new OutputPass())
 
     this.scene.background = new THREE.Color(ISLANDS[0].sky)
-    this.scene.fog = new THREE.Fog(ISLANDS[0].fog, 110, 420)
+    this.scene.fog = new THREE.Fog(ISLANDS[0].fog, 180, 1000)
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x9fbf8a, 1.2) // soft ambient fill
     this.scene.add(this.hemi)
     this.sun = new THREE.DirectionalLight(0xffffff, 2.6)
@@ -355,13 +367,19 @@ export class Game {
     sc.far = 200
     this.sun.shadow.bias = -0.0005
     this.scene.add(this.sun, this.sun.target)
+    void this.loadEnvironment()
 
     this.character =
       CHARACTERS.find((c) => c.id === opts.characterId) ?? CHARACTERS[0]
     const def = opts.cosmetics?.shirt
       ? { ...this.character, shirt: opts.cosmetics.shirt }
       : this.character
-    this.player = new Humanoid(def, opts.cosmetics?.gun ?? WEAPONS[0].color)
+    const heroSkin = CHARACTERS.findIndex((c) => c.id === this.character.id)
+    this.player = new Humanoid(
+      def,
+      opts.cosmetics?.gun ?? WEAPONS[0].color,
+      heroSkin >= 0 ? heroSkin % 4 : 3,
+    )
     this.player.setGunProfile(this.weapon.id)
     this.scene.add(this.player.root)
 
@@ -394,6 +412,7 @@ export class Game {
 
     this.buildWorld()
     this.flushInstances()
+    this.addBirds()
     this.resize()
     window.addEventListener('resize', this.resize)
     this.loop()
@@ -524,9 +543,23 @@ export class Game {
         Math.hypot(x - PLAYER_SPAWN.x, z - PLAYER_SPAWN.z) < PLAYER_SPAWN.clear
       )
         continue
+      // Keep props, bots, loot and the hostage off the hills.
+      if (this.groundHeight(x, z) > 1.2) continue
       return [x, z] as const
     }
     return null
+  }
+
+  /** Terrain height at a world point (0 on flat ground, rises over hills). */
+  private groundHeight(x: number, z: number) {
+    let h = 0
+    for (const hill of this.hills) {
+      const d = Math.hypot(x - hill.x, z - hill.z)
+      if (d >= hill.r) continue
+      const k = 1 - d / hill.r
+      h += hill.h * k * k * (3 - 2 * k)
+    }
+    return h
   }
 
   /** True when the point lies inside a building's footprint (plus a pad). */
@@ -580,7 +613,7 @@ export class Game {
   // ---------- world ----------
   private buildWorld() {
     const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(2800, 2800),
+      new THREE.PlaneGeometry(3600, 3600),
       new THREE.MeshStandardMaterial({
         color: 0x2fb8e0,
         roughness: 0.2,
@@ -603,6 +636,8 @@ export class Game {
       )
       ground.position.set(isl.center[0], -1, isl.center[1])
       ground.receiveShadow = true
+      ground.userData.island = isl
+      this.groundMeshes.push(ground)
       this.scene.add(ground)
       const beach = new THREE.Mesh(
         new THREE.TorusGeometry(isl.radius + 1.5, 1.6, 6, 72),
@@ -624,6 +659,7 @@ export class Game {
     const r = rng(1337)
     for (const isl of ISLANDS) this.populateIsland(isl, r)
     this.placeHostage(r)
+    this.deformGrounds()
   }
 
   private addBridge(a: IslandDef, b: IslandDef) {
@@ -719,6 +755,9 @@ export class Game {
         true,
       )
     }
+
+    // Rolling hills (walkable relief) placed away from buildings and props.
+    this.addHills(isl, r)
 
     // Vegetation / props per biome, rendered as InstancedMesh batches.
     const mats = this.propMaterials()
@@ -830,6 +869,105 @@ export class Game {
           WEAPONS[Math.floor(r() * 3)],
         ),
       )
+  }
+
+  /** Gentle rolling hills so the map isn't completely flat. */
+  private addHills(isl: IslandDef, r: () => number) {
+    const count = isl.id === 'urban' ? 2 : 3
+    for (let i = 0; i < count; i++) {
+      const hr = 12 + r() * 14
+      const hh = 3 + r() * 4
+      const p = this.freeSpot(
+        isl,
+        r,
+        hr + 3,
+        isl === ISLANDS[0] ? 30 : 12,
+        isl === ISLANDS[0],
+      )
+      if (!p) continue
+      this.hills.push({ x: p[0], z: p[1], r: hr, h: hh })
+    }
+  }
+
+  /** Displaces each island's top surface to match the generated hills. */
+  private deformGrounds() {
+    for (const mesh of this.groundMeshes) {
+      const isl = mesh.userData.island as IslandDef
+      const geo = mesh.geometry as THREE.BufferGeometry
+      const pos = geo.attributes.position as THREE.BufferAttribute
+      const cx = isl.center[0]
+      const cz = isl.center[1]
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) < 0.5) continue // only the top surface
+        const wx = cx + pos.getX(i)
+        const wz = cz + pos.getZ(i)
+        pos.setY(i, 1 + this.groundHeight(wx, wz))
+      }
+      pos.needsUpdate = true
+      geo.computeVertexNormals()
+    }
+  }
+
+  /** Optional HDRI sky + image-based lighting (falls back to the biome sky). */
+  private async loadEnvironment() {
+    try {
+      const { RGBELoader } = await import(
+        'three/examples/jsm/loaders/RGBELoader.js'
+      )
+      const tex = await new RGBELoader().loadAsync(
+        '/textures/golden_gate_hills_2k.hdr',
+      )
+      if (this.disposed) return
+      tex.mapping = THREE.EquirectangularReflectionMapping
+      // Prefilter once: the PMREM result drives both the sky and the IBL.
+      const pmrem = new THREE.PMREMGenerator(this.renderer)
+      const env = pmrem.fromEquirectangular(tex).texture
+      pmrem.dispose()
+      tex.dispose()
+      // The HDRI is used as the SKY only. Making it scene.environment as well
+      // made the ground and water reflect the clouds (the floor looked
+      // painted with sky/clouds), so the image-based lighting stays off and
+      // the sun + hemisphere lights keep the clean stylised look.
+      this.scene.background = env
+      this.scene.backgroundIntensity = 0.7
+    } catch (err) {
+      console.warn(
+        'HDRI no disponible; se mantiene el cielo por bioma.',
+        err,
+      )
+    }
+  }
+
+  /** Simple birds (two flapping wings) circling high in the sky. */
+  private addBirds() {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x2f3540 })
+    for (let i = 0; i < 7; i++) {
+      const g = new THREE.Group()
+      const wing = (side: number) => {
+        const w = new THREE.Mesh(this.unitBox, mat)
+        w.scale.set(1.6, 0.06, 0.5)
+        w.position.x = side * 0.9
+        g.add(w)
+        return w
+      }
+      const wingL = wing(-1)
+      const wingR = wing(1)
+      g.position.set(
+        (Math.random() - 0.5) * 300,
+        34 + Math.random() * 20,
+        (Math.random() - 0.5) * 300,
+      )
+      this.scene.add(g)
+      this.birds.push({
+        group: g,
+        wingL,
+        wingR,
+        radius: 30 + Math.random() * 60,
+        angle: Math.random() * Math.PI * 2,
+        speed: 0.05 + Math.random() * 0.1,
+        height: 34 + Math.random() * 20,
+      })
+    }
   }
 
   private propMats: ReturnType<typeof propMaterials> | null = null
@@ -1034,56 +1172,95 @@ export class Game {
       paintedMetalSurface(this.opts.cosmetics?.vehicle ?? 0x4d5d2a),
       { metalness: 0.35 },
     ))
-    const chassis = this.boxMesh(2.2, 0.8, 4, paint)
-    chassis.position.y = 0.9
-    const hood = this.boxMesh(2, 0.4, 1.2, paint)
-    hood.position.set(0, 1.4, 1.3)
-    const bar = this.boxMesh(2, 0.12, 0.12, this.mat(0x222222))
-    bar.position.set(0, 2.3, -0.3)
-    const postL = this.boxMesh(0.12, 1, 0.12, this.mat(0x222222))
-    postL.position.set(-0.95, 1.8, -0.3)
-    const postR = postL.clone()
-    postR.position.x = 0.95
-    const glass = this.boxMesh(
-      1.9,
-      0.6,
-      0.06,
-      new THREE.MeshStandardMaterial({
-        color: 0x9fd3ff,
-        transparent: true,
-        opacity: 0.5,
-        roughness: 0.05,
-      }),
+    const dark = this.mat(0x23272e)
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xbfe6ff,
+      transparent: true,
+      opacity: 0.45,
+      roughness: 0.05,
+    })
+    const part = (
+      w: number,
+      h: number,
+      d: number,
+      m: THREE.Material,
+      px = 0,
+      py = 0,
+      pz = 0,
+    ) => {
+      const mesh = this.boxMesh(w, h, d, m)
+      mesh.position.set(px, py, pz)
+      g.add(mesh)
+      return mesh
+    }
+
+    // Chassis, hood and bumpers (the vehicle faces +Z).
+    part(1.9, 0.5, 3.8, paint, 0, 0.78)
+    part(1.8, 0.28, 1.15, paint, 0, 1.05, 1.25) // hood
+    part(1.95, 0.16, 0.18, dark, 0, 0.6, 1.98) // front bumper
+    part(1.95, 0.16, 0.18, dark, 0, 0.6, -1.98) // rear bumper
+    part(1.75, 0.1, 1.25, paint, 0, 2.28, -0.1) // cab roof
+
+    // Cab: doors with handles and mirrors, rear wall, A-pillars, dashboard.
+    for (const side of [-1, 1]) {
+      part(0.07, 0.72, 1.15, paint, side * 0.94, 1.34, -0.1) // door
+      part(0.05, 0.07, 0.2, dark, side * 0.98, 1.28, -0.42) // handle
+      part(0.12, 0.12, 0.2, dark, side * 0.98, 1.5, 0.5) // mirror
+      part(0.52, 0.1, 0.56, dark, side * 0.42, 0.95, -0.4) // seat cushion
+      part(0.52, 0.55, 0.1, dark, side * 0.42, 1.3, -0.68) // backrest
+    }
+    part(1.8, 0.7, 0.09, paint, 0, 1.34, -0.72) // rear cab wall
+    part(0.09, 0.34, 0.09, paint, -0.86, 1.34, 0.62) // A-pillars
+    part(0.09, 0.34, 0.09, paint, 0.86, 1.34, 0.62)
+    part(1.62, 0.12, 0.26, dark, 0, 1.16, 0.55) // dashboard
+
+    // Windshield.
+    const windshield = part(1.6, 0.52, 0.05, glassMat, 0, 1.72, 0.66)
+    windshield.rotation.x = -0.12
+
+    // Steering wheel and column.
+    const wheel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.035, 6, 12),
+      dark,
     )
-    glass.position.set(0, 1.8, 0.65)
-    const light = new THREE.Mesh(
-      this.unitBox,
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xfff2b0).multiplyScalar(3),
-      }),
-    )
-    light.scale.set(1.8, 0.2, 0.05)
-    light.position.set(0, 1.1, 2.02)
-    g.add(chassis, hood, bar, postL, postR, glass, light)
+    wheel.position.set(-0.42, 1.38, 0.36)
+    wheel.rotation.x = 0.2
+    g.add(wheel)
+    part(0.06, 0.06, 0.34, dark, -0.42, 1.2, 0.44)
+
+    // Headlights.
+    for (const side of [-1, 1]) {
+      const light = new THREE.Mesh(
+        this.unitBox,
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0xfff2b0).multiplyScalar(3),
+        }),
+      )
+      light.scale.set(0.24, 0.14, 0.05)
+      light.position.set(side * 0.6, 1.02, 1.96)
+      g.add(light)
+    }
+
+    // Wheels (front pair steers).
     const wheels: THREE.Object3D[] = []
-    const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 14)
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 16)
     for (const [wx, wz] of [
-      [-1.15, 1.3],
-      [1.15, 1.3],
-      [-1.15, -1.3],
-      [1.15, -1.3],
+      [-0.88, 1.22],
+      [0.88, 1.22],
+      [-0.88, -1.22],
+      [0.88, -1.22],
     ]) {
       const pivot = new THREE.Group()
-      const wheel = new THREE.Mesh(wheelGeo, this.mat(0x151515))
-      wheel.rotation.z = Math.PI / 2
-      wheel.castShadow = true
-      pivot.add(wheel)
-      pivot.position.set(wx, 0.5, wz)
+      const wheelMesh = new THREE.Mesh(wheelGeo, this.mat(0x151515))
+      wheelMesh.rotation.z = Math.PI / 2
+      wheelMesh.castShadow = true
+      pivot.add(wheelMesh)
+      pivot.position.set(wx, 0.42, wz)
       g.add(pivot)
       wheels.push(pivot)
     }
     const seat = new THREE.Object3D()
-    seat.position.set(-0.45, 0.15, -0.3)
+    seat.position.set(-0.42, 0.35, -0.35)
     g.add(seat)
     g.position.set(x, 0, z)
     g.rotation.y = heading
@@ -1160,8 +1337,9 @@ export class Game {
     def: CharacterDef,
     weapon: WeaponDef,
   ) {
-    const h = new Humanoid(def, weapon.color)
-    h.root.position.set(x, 0, z)
+    // Cycle the four Kenney skins so bots don't all look identical.
+    const h = new Humanoid(def, weapon.color, this.bots.length % 4)
+    h.root.position.set(x, this.groundHeight(x, z), z)
     const hitbox = new THREE.Mesh(
       new THREE.BoxGeometry(0.9, 1.9, 0.7),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -1185,15 +1363,32 @@ export class Game {
     this.bots.push(bot)
   }
 
-  /** Places the wounded hostage on the central island (the rescue objective). */
+  /** Hides the wounded hostage inside a house, preferring the snow or neon islands. */
   private placeHostage(r: () => number) {
-    const isl = ISLANDS[0]
-    const h = new Humanoid(CHARACTERS[0], 0x333333)
+    const candidates = [ISLANDS[1], ISLANDS[3]]
+    const isl = candidates[Math.floor(r() * candidates.length)]
+    const buildings = this.buildings.filter(
+      (b) =>
+        b.alive &&
+        this.islandAt(b.group.position.x, b.group.position.z) === isl,
+    )
+    const h = new Humanoid(CHARACTERS[0], 0x333333, undefined, false)
     h.sit()
-    const p = this.freeSpot(isl, r, 1.5, 45, true)
-    const pos = p
-      ? new THREE.Vector3(p[0], 0, p[1])
-      : new THREE.Vector3(0, 0, 24)
+    let pos: THREE.Vector3
+    if (buildings.length) {
+      const b = buildings[Math.floor(r() * buildings.length)]
+      // Ground-floor interior, in the front room (away from walls/partition).
+      pos = new THREE.Vector3(
+        b.group.position.x + b.w * 0.22,
+        0,
+        b.group.position.z + b.d * 0.22,
+      )
+    } else {
+      const p = this.freeSpot(isl, r, 1.5, 12, false)
+      pos = p
+        ? new THREE.Vector3(p[0], 0, p[1])
+        : new THREE.Vector3(isl.center[0], 0, isl.center[1])
+    }
     h.root.position.copy(pos)
     h.root.rotation.y = Math.random() * Math.PI * 2
     this.scene.add(h.root)
@@ -1209,7 +1404,7 @@ export class Game {
     ring.rotation.x = -Math.PI / 2
     ring.position.set(pos.x, 0.05, pos.z)
     this.scene.add(ring)
-    this.hostage = { h, pos, rescued: false }
+    this.hostage = { h, pos, island: isl, rescued: false }
   }
 
   // ---------- loop ----------
@@ -1331,12 +1526,18 @@ export class Game {
       this.grounded = false
     }
     inp.jump = false
-    this.vy -= GRAVITY * dt
-    this.pos.y += this.vy * dt
-    if (this.pos.y <= 0) {
-      this.pos.y = 0
-      this.vy = 0
-      this.grounded = true
+    const ground = this.groundHeight(this.pos.x, this.pos.z)
+    if (this.grounded) {
+      // Snap to the terrain so the player climbs hills.
+      this.pos.y = ground
+    } else {
+      this.vy -= GRAVITY * dt
+      this.pos.y += this.vy * dt
+      if (this.pos.y <= ground) {
+        this.pos.y = ground
+        this.vy = 0
+        this.grounded = true
+      }
     }
 
     // Face camera direction while aiming/firing (TPS shooter), otherwise face movement.
@@ -1639,13 +1840,20 @@ export class Game {
       if (Math.abs(v.speed) > 10)
         this.opts.onEvent?.({ type: 'damage', text: '¡Choque!' })
       v.speed *= -0.25
-    } else v.group.position.copy(next)
+    } else {
+      next.y = this.groundHeight(next.x, next.z)
+      v.group.position.copy(next)
+    }
     v.group.rotation.y = v.heading
     v.wheels.forEach((w, i) => {
       w.children[0].rotation.x += v.speed * dt * 2
       if (i < 2) w.rotation.y = steer * 0.45
     })
-    this.pos.set(v.group.position.x, 0, v.group.position.z)
+    this.pos.set(
+      v.group.position.x,
+      this.groundHeight(v.group.position.x, v.group.position.z),
+      v.group.position.z,
+    )
     this.player.update(dt, 0)
     engineUpdate(Math.abs(v.speed) / 26)
 
@@ -1870,10 +2078,10 @@ export class Game {
           if (
             hostage &&
             !hostage.rescued &&
-            b.island === ISLANDS[0] &&
+            b.island === hostage.island &&
             Math.random() < 0.6
           ) {
-            // Central-island guards patrol around the hostage.
+            // Guards patrol around the hostage's hideout.
             const a = Math.random() * Math.PI * 2
             const d = 6 + Math.random() * 26
             b.target.set(
@@ -1904,7 +2112,7 @@ export class Game {
         const nx = root.position.x + moveDir.x * sp * dt
         const nz = root.position.z + moveDir.z * sp * dt
         if (this.islandAt(nx, nz) === b.island && !this.collides(nx, nz, 0.4))
-          root.position.set(nx, 0, nz)
+          root.position.set(nx, this.groundHeight(nx, nz), nz)
         else b.target.copy(root.position)
       }
       b.h.state = sp > 0 ? (running ? 'run' : 'walk') : 'idle'
@@ -2056,6 +2264,22 @@ export class Game {
       arr.needsUpdate = true
       this.snow.position.set(this.pos.x, 0, this.pos.z)
     }
+
+    // Circling birds.
+    for (const b of this.birds) {
+      b.angle += b.speed * dt
+      const cx = this.pos.x + Math.cos(b.angle) * b.radius
+      const cz = this.pos.z + Math.sin(b.angle) * b.radius
+      b.group.position.set(
+        cx,
+        b.height + Math.sin(t * 1.4 + b.angle * 2) * 1.5,
+        cz,
+      )
+      b.group.rotation.y = -b.angle
+      const flap = Math.sin(t * 9 + b.angle * 3) * 0.5
+      b.wingL.rotation.z = 0.25 + flap
+      b.wingR.rotation.z = -0.25 - flap
+    }
   }
 
   private updateBiome(dt: number) {
@@ -2066,7 +2290,8 @@ export class Game {
     }
     const b = this.biome
     const k = Math.min(1, dt * 1.5)
-    ;(this.scene.background as THREE.Color).lerp(new THREE.Color(b.sky), k)
+    if (this.scene.background instanceof THREE.Color)
+      this.scene.background.lerp(new THREE.Color(b.sky), k)
     ;(this.scene.fog as THREE.Fog).color.lerp(new THREE.Color(b.fog), k)
     this.sun.color.lerp(new THREE.Color(b.sun), k)
     this.sun.intensity += (b.sunIntensity - this.sun.intensity) * k
@@ -2080,9 +2305,9 @@ export class Game {
   private updateCamera(dt: number) {
     const aim = this.input.aim && !this.vehicle
     // Free Fire style: tight over-the-shoulder framing, closer still when aiming.
-    const dist = this.vehicle ? 7.5 : aim ? 1.4 : 2.3
-    const shoulder = this.vehicle ? 0 : aim ? 0.5 : 0.62
-    const height = this.vehicle ? 2.6 : this.crouching ? 1.05 : 1.6
+    const dist = this.vehicle ? 11.5 : aim ? 2.4 : 3.8
+    const shoulder = this.vehicle ? 0 : aim ? 0.55 : 0.8
+    const height = this.vehicle ? 4.8 : this.crouching ? 1.4 : 1.9
     const fov = aim ? (this.weapon.id === 'sniper' ? 30 : 50) : 68
     this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 10)
     this.camera.updateProjectionMatrix()

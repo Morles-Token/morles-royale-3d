@@ -644,7 +644,7 @@ function Pill({
 }
 
 // World extents used to project positions into the minimap.
-const MAP = { minX: -520, maxX: 540, minZ: -410, maxZ: 570 }
+const MAP = { minX: -820, maxX: 860, minZ: -660, maxZ: 920 }
 
 function Minimap({ hud }: { hud: HudState | null }) {
   const size = 104
