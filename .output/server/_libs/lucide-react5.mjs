@@ -1,4 +1,38 @@
 import { createLucideIcon } from "./lucide-react.mjs";
+// node_modules/.pnpm/lucide-react@1.61.0_@types+react@19.3.0_react@19.3.1/node_modules/lucide-react/dist/esm/icons/chevron-left.mjs
+/**
+* @license lucide-react v1.61.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var __iconData$11 = {
+	name: "chevron-left",
+	size: 24,
+	node: [["path", {
+		d: "m15 18-6-6 6-6",
+		key: "1wnfg3"
+	}]]
+};
+__iconData$11.node;
+var ChevronLeft = createLucideIcon(__iconData$11);
+// node_modules/.pnpm/lucide-react@1.61.0_@types+react@19.3.0_react@19.3.1/node_modules/lucide-react/dist/esm/icons/chevron-right.mjs
+/**
+* @license lucide-react v1.61.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var __iconData$10 = {
+	name: "chevron-right",
+	size: 24,
+	node: [["path", {
+		d: "m9 18 6-6-6-6",
+		key: "mthhwq"
+	}]]
+};
+__iconData$10.node;
+var ChevronRight = createLucideIcon(__iconData$10);
 // node_modules/.pnpm/lucide-react@1.61.0_@types+react@19.3.0_react@19.3.1/node_modules/lucide-react/dist/esm/icons/cross.mjs
 /**
 * @license lucide-react v1.61.0 - ISC
@@ -248,4 +282,4 @@ var __iconData = {
 };
 __iconData.node;
 var X = createLucideIcon(__iconData);
-export { Cross, Heart, Navigation, Plus, RotateCw, Settings2, ShoppingCart, Skull, Users, X };
+export { ChevronLeft, ChevronRight, Cross, Heart, Navigation, Plus, RotateCw, Settings2, ShoppingCart, Skull, Users, X };

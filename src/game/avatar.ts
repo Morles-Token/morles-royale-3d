@@ -3,6 +3,7 @@
 // FBXLoader. Returns null on failure so the game falls back to the procedural
 // humanoid.
 import * as THREE from 'three'
+import { AVATAR_SKINS } from './fixtures'
 
 export type AvatarAsset = {
   scene: THREE.Group
@@ -75,8 +76,8 @@ export function loadAvatar(): Promise<AvatarAsset | null> {
         )
         const skins = (
           await Promise.all(
-            ['criminalMaleA', 'cyborgFemaleA', 'skaterFemaleA', 'skaterMaleA'].map(
-              (name) => loadSkin('/models/skins/' + name + '.png'),
+            AVATAR_SKINS.map((name) =>
+              loadSkin('/models/skins/' + name + '.png'),
             ),
           )
         ).filter((t): t is THREE.Texture => t !== null)

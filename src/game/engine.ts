@@ -16,7 +16,7 @@ import {
   stepSound,
 } from './audio'
 import { Humanoid } from './humanoid'
-import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS } from './fixtures'
+import { CHARACTERS, heroSkin, ISLANDS, MEDKIT, WEAPONS } from './fixtures'
 import { MODEL_URLS, swapWithModel } from './models'
 import {
   foliageSurface,
@@ -116,7 +116,9 @@ type Building = {
   maxHp: number
   colliders: Collider[]
   meshes: THREE.Mesh[]
-  wallMat: THREE.MeshStandardMaterial
+  wallMat: THREE.MeshStandardMaterial | null
+  /** Optional material list (GLB buildings) darkened as they take damage. */
+  mats?: THREE.MeshStandardMaterial[]
   color: number
   alive: boolean
   w: number
@@ -187,6 +189,48 @@ const PLAYER_SPAWN = { x: 0, z: -10, clear: 25 }
 const AIM_ASSIST_ANGLE = 0.07
 const AIM_ASSIST_DISTANCE = 55
 
+// Neon tints for the Kenney city buildings (the bloom picks them up).
+const CITY_NEON = [0x00e5ff, 0xff3d9a, 0xa855f7, 0x22d3ee]
+
+// Kenney "City Kit (Commercial)" models used on the neon island.
+const CITY_MODELS = [
+  'building-skyscraper-a',
+  'building-skyscraper-b',
+  'building-skyscraper-c',
+  'building-skyscraper-d',
+  'building-skyscraper-e',
+  'building-a',
+  'building-b',
+  'building-c',
+  'building-d',
+]
+
+// Kenney "City Kit (Industrial)" models for the Dunas Rojas factories.
+const INDUSTRIAL_MODELS = [
+  'building-a',
+  'building-b',
+  'building-c',
+  'building-d',
+  'building-e',
+  'building-f',
+  'building-g',
+  'building-h',
+  'building-i',
+  'building-j',
+  'building-k',
+  'building-l',
+]
+
+// Industrial debris (containers, fuel tanks, chimneys) scattered on the sand.
+const INDUSTRIAL_PROPS = [
+  'shipping-container-a',
+  'shipping-container-b',
+  'shipping-container-c',
+  'detail-tank',
+  'detail-tank-large',
+  'chimney-medium',
+]
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private composer: EffectComposer
@@ -243,6 +287,9 @@ export class Game {
   private rescueTimer = 0
 
   private buildings: Building[] = []
+  private cityModelsPromise: Promise<THREE.Group[] | null> | null = null
+  private industrialModelsPromise: Promise<THREE.Group[] | null> | null = null
+  private industrialPropsPromise: Promise<THREE.Group[] | null> | null = null
   private debris: Debris[] = []
   private vehicles: Vehicle[] = []
   private bots: Bot[] = []
@@ -320,7 +367,7 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 0.8
+    this.renderer.toneMappingExposure = 0.5
     container.appendChild(this.renderer.domElement)
     this.renderer.domElement.style.touchAction = 'none'
 
@@ -348,7 +395,7 @@ export class Game {
       new THREE.Vector2(256, 256),
       0.5,
       0.45,
-      0.92,
+      0.95,
     )
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
@@ -357,7 +404,7 @@ export class Game {
     this.scene.fog = new THREE.Fog(ISLANDS[0].fog, 180, 1000)
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x9fbf8a, 1.2) // soft ambient fill
     this.scene.add(this.hemi)
-    this.sun = new THREE.DirectionalLight(0xffffff, 2.6)
+    this.sun = new THREE.DirectionalLight(0xffffff, 2.0)
     this.sun.castShadow = true
     const sm = this.mobile ? 1024 : 2048
     this.sun.shadow.mapSize.set(sm, sm)
@@ -374,11 +421,10 @@ export class Game {
     const def = opts.cosmetics?.shirt
       ? { ...this.character, shirt: opts.cosmetics.shirt }
       : this.character
-    const heroSkin = CHARACTERS.findIndex((c) => c.id === this.character.id)
     this.player = new Humanoid(
       def,
       opts.cosmetics?.gun ?? WEAPONS[0].color,
-      heroSkin >= 0 ? heroSkin % 4 : 3,
+      heroSkin(this.character.id),
     )
     this.player.setGunProfile(this.weapon.id)
     this.scene.add(this.player.root)
@@ -732,6 +778,33 @@ export class Game {
 
     for (let i = 0; i < style.count; i++) {
       const urban = isl.id === 'urban'
+      const desert = isl.id === 'desert'
+      if (urban) {
+        // Neon City: Kenney skyscrapers (GLB) instead of the box houses.
+        const w = 10 + r() * 8
+        const d = 10 + r() * 8
+        const height = 30 + r() * 40
+        spot(
+          Math.max(w, d) / 2 + 3,
+          central ? 14 : 6,
+          (x, z) => this.addCityBuilding(x, z, w, d, height, i),
+          false,
+        )
+        continue
+      }
+      if (desert) {
+        // Dunas Rojas: industrial factories and warehouses (GLB).
+        const w = 14 + r() * 10
+        const d = 12 + r() * 10
+        const height = 10 + r() * 14
+        spot(
+          Math.max(w, d) / 2 + 3,
+          central ? 14 : 6,
+          (x, z) => this.addIndustrialBuilding(x, z, w, d, height, i),
+          false,
+        )
+        continue
+      }
       // Every house uses the same large footprint so all interiors are walkable.
       const w = 12 + r() * 8
       const d = 12 + r() * 8
@@ -819,6 +892,15 @@ export class Game {
       g.position.set(p[0], 0, p[1])
       g.rotation.y = r() * Math.PI * 2
       this.instanceProp(g)
+    }
+
+    // Post-apocalyptic debris on the desert island: containers, fuel tanks
+    // and chimneys that block movement and can be destroyed.
+    if (isl.id === 'desert') {
+      for (let i = 0; i < 18; i++) {
+        const p = this.freeSpot(isl, r, 2.5, 5)
+        if (p) this.addIndustrialProp(p[0], p[1], i)
+      }
     }
 
     // Scattered boulders on every island (instanced too).
@@ -929,7 +1011,7 @@ export class Game {
       // painted with sky/clouds), so the image-based lighting stays off and
       // the sun + hemisphere lights keep the clean stylised look.
       this.scene.background = env
-      this.scene.backgroundIntensity = 0.7
+      this.scene.backgroundIntensity = 0.45
     } catch (err) {
       console.warn(
         'HDRI no disponible; se mantiene el cielo por bioma.',
@@ -1165,6 +1247,378 @@ export class Game {
     this.buildings.push(b)
   }
 
+  /** Loads the Kenney city models once (GLB), cached. */
+  private loadCityModels(): Promise<THREE.Group[] | null> {
+    if (!this.cityModelsPromise) {
+      this.cityModelsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const scenes = await Promise.all(
+            CITY_MODELS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/city_commercial/' + name + '.glb',
+              )
+              return gltf.scene
+            }),
+          )
+          return scenes
+        } catch (err) {
+          console.warn(
+            'Modelos de ciudad no disponibles; se usan edificios procedurales.',
+            err,
+          )
+          return null
+        }
+      })()
+    }
+    return this.cityModelsPromise
+  }
+
+  /** Skyscraper for the neon island: colliders first, GLB swapped in async. */
+  private addCityBuilding(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    height: number,
+    index: number,
+  ) {
+    const group = new THREE.Group()
+    group.position.set(x, 0, z)
+    const neon = CITY_NEON[index % CITY_NEON.length]
+    const light = new THREE.PointLight(neon, 26, 20, 2)
+    light.position.set(0, 2, 0)
+    group.add(light)
+    const b: Building = {
+      group,
+      hp: 300,
+      maxHp: 300,
+      color: neon,
+      wallMat: null,
+      alive: true,
+      w,
+      d,
+      h: height,
+      meshes: [],
+      colliders: [
+        {
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          height,
+        },
+      ],
+      doors: [],
+      light,
+    }
+    this.buildings.push(b)
+    this.scene.add(group)
+    void this.loadCityModels().then((models) => {
+      if (!models || !b.alive || this.disposed) return
+      this.applyCityModel(b, models[index % models.length], height, neon)
+    })
+  }
+
+  /** Swaps the placeholder for a cloned, rotated, glowing GLB skyscraper. */
+  private applyCityModel(
+    b: Building,
+    src: THREE.Group,
+    height: number,
+    neon: number,
+  ) {
+    const model = src.clone(true)
+    // Neon is added as thin glowing strips on the local facades, BEFORE the
+    // model is scaled/rotated, so they stick to the real geometry. The
+    // building materials themselves stay untouched (Kenney colormap visible).
+    const raw = new THREE.Box3().setFromObject(model)
+    const rawSize = raw.getSize(new THREE.Vector3())
+    const rawCenter = raw.getCenter(new THREE.Vector3())
+    const neonMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(neon).multiplyScalar(3),
+    })
+    const stripY = () => raw.min.y + rawSize.y * (0.2 + Math.random() * 0.6)
+    const strip = (
+      width: number,
+      x: number,
+      y: number,
+      z: number,
+      rotY = 0,
+    ) => {
+      const s = new THREE.Mesh(
+        new THREE.BoxGeometry(width, rawSize.y * 0.012, 0.03),
+        neonMat,
+      )
+      s.position.set(x, y, z)
+      s.rotation.y = rotY
+      model.add(s)
+    }
+    strip(rawSize.x * 0.5, rawCenter.x, stripY(), raw.max.z)
+    strip(rawSize.x * 0.5, rawCenter.x, stripY(), raw.min.z)
+    strip(
+      rawSize.z * 0.5,
+      raw.max.x,
+      stripY(),
+      rawCenter.z,
+      Math.PI / 2,
+    )
+
+    const box = new THREE.Box3().setFromObject(model)
+    const size = box.getSize(new THREE.Vector3())
+    const scale = size.y > 0 ? height / size.y : 1
+    model.scale.setScalar(scale)
+    model.rotation.y = Math.random() * Math.PI * 2
+    const box2 = new THREE.Box3().setFromObject(model)
+    model.position.y -= box2.min.y
+    model.position.x -= (box2.min.x + box2.max.x) / 2
+    model.position.z -= (box2.min.z + box2.max.z) / 2
+    b.group.add(model)
+
+    const meshes: THREE.Mesh[] = []
+    const mats: THREE.MeshStandardMaterial[] = []
+    model.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return
+      o.castShadow = true
+      o.receiveShadow = true
+      meshes.push(o)
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        const sm = m as THREE.MeshStandardMaterial
+        if (sm && 'color' in sm && !mats.includes(sm))
+          mats.push(sm as THREE.MeshStandardMaterial)
+      }
+    })
+    meshes.forEach((m) => {
+      m.userData.building = b
+      this.solidTargets.push(m)
+    })
+    b.meshes.push(...meshes)
+    b.mats = mats
+
+    // Real footprint from the rotated model's world AABB.
+    b.group.updateMatrixWorld(true)
+    const wb = new THREE.Box3().setFromObject(model)
+    b.w = wb.max.x - wb.min.x
+    b.d = wb.max.z - wb.min.z
+    b.h = wb.max.y - wb.min.y
+    b.group.position.x = (wb.min.x + wb.max.x) / 2
+    b.group.position.z = (wb.min.z + wb.max.z) / 2
+    b.colliders = [
+      {
+        minX: wb.min.x,
+        maxX: wb.max.x,
+        minZ: wb.min.z,
+        maxZ: wb.max.z,
+        height: wb.max.y,
+      },
+    ]
+  }
+
+  /** Loads the Kenney industrial models once (GLB), cached. */
+  private loadIndustrialModels(): Promise<THREE.Group[] | null> {
+    if (!this.industrialModelsPromise) {
+      this.industrialModelsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const scenes = await Promise.all(
+            INDUSTRIAL_MODELS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/city_industrial/' + name + '.glb',
+              )
+              return gltf.scene
+            }),
+          )
+          return scenes
+        } catch (err) {
+          console.warn(
+            'Modelos industriales no disponibles; se usan edificios procedurales.',
+            err,
+          )
+          return null
+        }
+      })()
+    }
+    return this.industrialModelsPromise
+  }
+
+  /** Loads the industrial debris props (containers, tanks, chimneys). */
+  private loadIndustrialProps(): Promise<THREE.Group[] | null> {
+    if (!this.industrialPropsPromise) {
+      this.industrialPropsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const scenes = await Promise.all(
+            INDUSTRIAL_PROPS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/city_industrial/' + name + '.glb',
+              )
+              return gltf.scene
+            }),
+          )
+          return scenes
+        } catch (err) {
+          console.warn('Escombros industriales no disponibles.', err)
+          return null
+        }
+      })()
+    }
+    return this.industrialPropsPromise
+  }
+
+  /** Clones a GLB scene, scales it to the target height, rotates it randomly
+   *  and seats it on the ground. The materials are left untouched. */
+  private placeGlbModel(
+    b: Building,
+    src: THREE.Group,
+    height: number,
+  ): THREE.Group {
+    const model = src.clone(true)
+    const box = new THREE.Box3().setFromObject(model)
+    const size = box.getSize(new THREE.Vector3())
+    const scale = size.y > 0 ? height / size.y : 1
+    model.scale.setScalar(scale)
+    model.rotation.y = Math.random() * Math.PI * 2
+    const box2 = new THREE.Box3().setFromObject(model)
+    model.position.y -= box2.min.y
+    model.position.x -= (box2.min.x + box2.max.x) / 2
+    model.position.z -= (box2.min.z + box2.max.z) / 2
+    b.group.add(model)
+    return model
+  }
+
+  /** Registers a placed GLB clone: shadows, bullet targets, damage mats,
+   *  real Box3 colliders and footprint. */
+  private registerGlbModel(b: Building, model: THREE.Group) {
+    const meshes: THREE.Mesh[] = []
+    const mats: THREE.MeshStandardMaterial[] = []
+    model.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return
+      o.castShadow = true
+      o.receiveShadow = true
+      meshes.push(o)
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        const sm = m as THREE.MeshStandardMaterial
+        if (sm && 'color' in sm && !mats.includes(sm))
+          mats.push(sm as THREE.MeshStandardMaterial)
+      }
+    })
+    meshes.forEach((m) => {
+      m.userData.building = b
+      this.solidTargets.push(m)
+    })
+    b.meshes.push(...meshes)
+    b.mats = mats
+    b.group.updateMatrixWorld(true)
+    const wb = new THREE.Box3().setFromObject(model)
+    b.w = wb.max.x - wb.min.x
+    b.d = wb.max.z - wb.min.z
+    b.h = wb.max.y - wb.min.y
+    b.group.position.x = (wb.min.x + wb.max.x) / 2
+    b.group.position.z = (wb.min.z + wb.max.z) / 2
+    b.colliders = [
+      {
+        minX: wb.min.x,
+        maxX: wb.max.x,
+        minZ: wb.min.z,
+        maxZ: wb.max.z,
+        height: wb.max.y,
+      },
+    ]
+  }
+
+  /** Industrial factory/warehouse for Dunas Rojas: colliders first, then the
+   *  GLB model is swapped in asynchronously. */
+  private addIndustrialBuilding(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    height: number,
+    index: number,
+  ) {
+    const group = new THREE.Group()
+    group.position.set(x, 0, z)
+    const light = new THREE.PointLight(0xffaa33, 12, 12, 2)
+    light.position.set(0, 2, 0)
+    group.add(light)
+    const b: Building = {
+      group,
+      hp: 260,
+      maxHp: 260,
+      color: 0x8a5a33,
+      wallMat: null,
+      alive: true,
+      w,
+      d,
+      h: height,
+      meshes: [],
+      colliders: [
+        {
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          height,
+        },
+      ],
+      doors: [],
+      light,
+    }
+    this.buildings.push(b)
+    this.scene.add(group)
+    void this.loadIndustrialModels().then((models) => {
+      if (!models || !b.alive || this.disposed) return
+      const model = this.placeGlbModel(
+        b,
+        models[index % models.length],
+        height,
+      )
+      this.registerGlbModel(b, model)
+    })
+  }
+
+  /** Industrial debris (containers, tanks, chimneys) blocking movement. */
+  private addIndustrialProp(x: number, z: number, index: number) {
+    const group = new THREE.Group()
+    group.position.set(x, 0, z)
+    const b: Building = {
+      group,
+      hp: 80,
+      maxHp: 80,
+      color: 0x6b7280,
+      wallMat: null,
+      alive: true,
+      w: 4,
+      d: 4,
+      h: 3,
+      meshes: [],
+      colliders: [
+        { minX: x - 2, maxX: x + 2, minZ: z - 2, maxZ: z + 2, height: 3 },
+      ],
+      doors: [],
+      light: new THREE.PointLight(0x000000, 0, 1, 2),
+    }
+    this.buildings.push(b)
+    this.scene.add(group)
+    void this.loadIndustrialProps().then((models) => {
+      if (!models || !b.alive || this.disposed) return
+      const model = this.placeGlbModel(
+        b,
+        models[index % models.length],
+        4.5,
+      )
+      this.registerGlbModel(b, model)
+    })
+  }
+
   private vehicleMat: THREE.MeshStandardMaterial | null = null
   private addVehicle(x: number, z: number, heading: number) {
     const g = new THREE.Group()
@@ -1363,9 +1817,11 @@ export class Game {
     this.bots.push(bot)
   }
 
-  /** Hides the wounded hostage inside a house, preferring the snow or neon islands. */
+  /** Hides the wounded hostage inside a snow-island house (walkable interior). */
   private placeHostage(r: () => number) {
-    const candidates = [ISLANDS[1], ISLANDS[3]]
+    // Neon buildings are solid skyscrapers now, so the hideout stays on the
+    // snow island, whose houses keep their walkable interiors with doors.
+    const candidates = [ISLANDS[1]]
     const isl = candidates[Math.floor(r() * candidates.length)]
     const buildings = this.buildings.filter(
       (b) =>
@@ -1981,7 +2437,9 @@ export class Game {
   private damageBuilding(b: Building, dmg: number) {
     b.hp -= dmg
     const ratio = Math.max(0, b.hp / b.maxHp)
-    b.wallMat.color.setScalar(0.45 + ratio * 0.55)
+    if (b.wallMat) b.wallMat.color.setScalar(0.45 + ratio * 0.55)
+    if (b.mats)
+      for (const m of b.mats) m.color.setScalar(0.45 + ratio * 0.55)
     if (b.hp > 0) return
     b.alive = false
     this.scene.remove(b.group)

@@ -9,6 +9,8 @@ import {
   Skull,
   Users,
   Car,
+  ChevronLeft,
+  ChevronRight,
   Plus,
   Navigation,
   Settings2,
@@ -87,6 +89,13 @@ function Lobby({
   const sel = CHARACTERS.find((c) => c.id === characterId) ?? CHARACTERS[0]
   const [shopOpen, setShopOpen] = useState(false)
   const [hudEditorOpen, setHudEditorOpen] = useState(false)
+  const idx = Math.max(0, CHARACTERS.findIndex((c) => c.id === characterId))
+  const touchX = useRef<number | null>(null)
+  const stepHero = (dir: number) => {
+    const next =
+      CHARACTERS[(idx + dir + CHARACTERS.length) % CHARACTERS.length]
+    selectCharacter(next.id)
+  }
   return (
     <div className="relative min-h-dvh overflow-hidden bg-[radial-gradient(ellipse_at_top,#2b1a3d,#0b0f1a_70%)]">
       <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4 py-4">
@@ -114,64 +123,81 @@ function Lobby({
           </div>
         </header>
 
-        <div className="grid flex-1 items-center gap-6 py-4 md:grid-cols-[1fr_1.1fr]">
-          <div className="relative h-[42vh] min-h-64 md:h-[70vh]">
-            <CharacterPreview
-              characterId={sel.id}
-              shirt={cosmeticsFor(inv).shirt}
-            />
-            <div className="pointer-events-none absolute bottom-2 left-0 right-0 text-center">
-              <p className="font-display text-3xl">{sel.name}</p>
-              <p className="text-sm font-bold uppercase tracking-widest text-primary">
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 py-6">
+          {/* Héroe seleccionado — arriba del avatar */}
+          <div className="text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-primary">
+              Elige tu héroe
+            </p>
+            <h1 className="font-display text-3xl md:text-5xl">
+              Escuadrón Morles
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+              <span className="rounded-full bg-primary/15 px-3 py-0.5 text-xs font-bold uppercase tracking-widest text-primary">
                 {sel.role}
-              </p>
+              </span>
+              <span className="font-display text-2xl">{sel.name}</span>
             </div>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+              {sel.bio}
+            </p>
           </div>
-          <div className="space-y-5">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.3em] text-primary">
-                Elige tu héroe
-              </p>
-              <h1 className="font-display text-4xl md:text-5xl">
-                Escuadrón Morles
-              </h1>
-              <p className="mt-1 text-muted-foreground">{sel.bio}</p>
+
+          {/* Carrusel de avatar */}
+          <div className="relative w-full max-w-md">
+            <div
+              className="relative h-[46vh] min-h-72 w-full select-none touch-pan-y md:h-[58vh]"
+              onTouchStart={(e) => {
+                touchX.current = e.touches[0]?.clientX ?? null
+              }}
+              onTouchEnd={(e) => {
+                const from = touchX.current
+                touchX.current = null
+                if (from == null) return
+                const dx = (e.changedTouches[0]?.clientX ?? from) - from
+                if (Math.abs(dx) > 40) stepHero(dx < 0 ? 1 : -1)
+              }}
+            >
+              <button
+                onClick={() => stepHero(-1)}
+                aria-label="Héroe anterior"
+                className="absolute left-1 top-1/2 z-10 hidden -translate-y-1/2 rounded-full border border-white/15 bg-black/40 p-2.5 text-white/80 backdrop-blur transition hover:scale-110 hover:text-white sm:flex"
+              >
+                <ChevronLeft className="size-6" />
+              </button>
+              <button
+                onClick={() => stepHero(1)}
+                aria-label="Héroe siguiente"
+                className="absolute right-1 top-1/2 z-10 hidden -translate-y-1/2 rounded-full border border-white/15 bg-black/40 p-2.5 text-white/80 backdrop-blur transition hover:scale-110 hover:text-white sm:flex"
+              >
+                <ChevronRight className="size-6" />
+              </button>
+              <CharacterPreview
+                key={sel.id}
+                characterId={sel.id}
+                shirt={cosmeticsFor(inv).shirt}
+              />
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            {/* Puntos indicadores */}
+            <div className="mt-2 flex items-center justify-center gap-2">
               {CHARACTERS.map((c) => (
                 <button
                   key={c.id}
                   onClick={() => selectCharacter(c.id)}
+                  aria-label={c.name}
                   className={cn(
-                    'flex aspect-[3/4] flex-col items-center justify-end overflow-hidden rounded-md border-2 p-1 text-[11px] font-bold leading-tight transition',
+                    'h-2.5 rounded-full transition-all',
                     c.id === sel.id
-                      ? 'border-primary bg-primary/15'
-                      : 'border-border bg-card hover:border-muted-foreground',
+                      ? 'w-6 bg-primary'
+                      : 'w-2.5 bg-white/25 hover:bg-white/50',
                   )}
-                  style={{
-                    backgroundImage: `linear-gradient(to top, #0b0f1acc, transparent), linear-gradient(160deg, #${c.shirt.toString(16).padStart(6, '0')}, #${c.accent.toString(16).padStart(6, '0')}55)`,
-                  }}
-                >
-                  <span className="truncate">{c.name.split(' ')[0]}</span>
-                </button>
+                />
               ))}
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              {ISLANDS.slice(1).map((i) => (
-                <div
-                  key={i.id}
-                  className="rounded-md border border-border bg-card/70 p-2"
-                >
-                  <div
-                    className="mx-auto mb-1 size-3 rounded-full"
-                    style={{
-                      background: `#${i.ground.toString(16).padStart(6, '0')}`,
-                    }}
-                  />
-                  {i.name}
-                </div>
-              ))}
-            </div>
+          </div>
+
+          {/* Botón de jugar — abajo del avatar */}
+          <div className="w-full max-w-md">
             <button
               onClick={() => {
                 // Browsers only allow audio after a user gesture.
@@ -182,15 +208,33 @@ function Lobby({
             >
               ¡JUGAR!
             </button>
-            <p className="text-center text-xs text-muted-foreground">
-              PC: WASD mover · Shift correr · Ctrl/C agacharse · Clic disparar ·
-              Clic derecho apuntar · E abrir puertas o subir/bajar del jeep ·
-              H botiquín · Espacio saltar
-              <br />
-              Android (en horizontal): joystick izquierdo · arrastra a la
-              derecha para mirar · FUEGO · ✚ botiquín
-            </p>
           </div>
+
+          <div className="grid w-full max-w-md grid-cols-3 gap-2 text-center text-xs">
+            {ISLANDS.slice(1).map((i) => (
+              <div
+                key={i.id}
+                className="rounded-md border border-border bg-card/70 p-2"
+              >
+                <div
+                  className="mx-auto mb-1 size-3 rounded-full"
+                  style={{
+                    background: `#${i.ground.toString(16).padStart(6, '0')}`,
+                  }}
+                />
+                {i.name}
+              </div>
+            ))}
+          </div>
+
+          <p className="max-w-md text-center text-xs text-muted-foreground">
+            PC: WASD mover · Shift correr · Ctrl/C agacharse · Clic disparar ·
+            Clic derecho apuntar · E abrir puertas o subir/bajar del jeep ·
+            H botiquín · Espacio saltar
+            <br />
+            Android (en horizontal): joystick izquierdo · arrastra a la
+            derecha para mirar · FUEGO · ✚ botiquín
+          </p>
         </div>
       </div>
       <ShopSheet open={shopOpen} onOpenChange={setShopOpen} />

@@ -64,18 +64,6 @@ export const CHARACTERS: CharacterDef[] = [
     accent: 0x7dd3fc,
     speed: 1.08,
   },
-  {
-    id: 'rex',
-    name: 'Rex Morles',
-    role: 'Comandante',
-    bio: 'Fundador del torneo Morles. Manda con el ejemplo.',
-    skin: 0xe0ac69,
-    shirt: 0xdc2626,
-    pants: 0x0f172a,
-    hair: 0x3b2314,
-    accent: 0xfacc15,
-    speed: 1,
-  },
 ]
 
 // Reserved heroes, kept out of the lobby for now. They stay here so their
@@ -141,7 +129,42 @@ export const LOCKED_CHARACTERS: CharacterDef[] = [
     accent: 0xfde047,
     speed: 1.06,
   },
+  {
+    id: 'rex',
+    name: 'Rex Morles',
+    role: 'Comandante',
+    bio: 'Fundador del torneo Morles. Manda con el ejemplo.',
+    skin: 0xe0ac69,
+    shirt: 0xdc2626,
+    pants: 0x0f172a,
+    hair: 0x3b2314,
+    accent: 0xfacc15,
+    speed: 1,
+  },
 ]
+
+// Kenney skin atlases, in the same order avatar.ts loads them.
+export const AVATAR_SKINS = [
+  'criminalMaleA',
+  'cyborgFemaleA',
+  'skaterFemaleA',
+  'skaterMaleA',
+] as const
+
+// Which Kenney skin each hero wears (0..3). Shared by the game and the lobby
+// cards so the face shown in the menu matches the in-game avatar.
+const HERO_SKIN: Record<string, number> = {
+  kai: 3,
+  luna: 2,
+  bruno: 0,
+  yuki: 1,
+  rex: 3,
+}
+
+/** Skin atlas index for a hero. */
+export function heroSkin(id: string) {
+  return HERO_SKIN[id] ?? 0
+}
 
 export type BiomeId = 'snow' | 'desert' | 'urban' | 'tropical'
 
@@ -169,7 +192,7 @@ export const ISLANDS: IslandDef[] = [
     sky: 0x7ec8f7,
     fog: 0xd6ecff,
     sun: 0xffffff,
-    sunIntensity: 2.8,
+    sunIntensity: 2.5,
     ambient: 1.15,
   },
   {
@@ -181,7 +204,7 @@ export const ISLANDS: IslandDef[] = [
     sky: 0xa8d8f5,
     fog: 0xe6f3ff,
     sun: 0xeaf6ff,
-    sunIntensity: 2.1,
+    sunIntensity: 1.9,
     ambient: 1.35,
   },
   {
@@ -192,9 +215,9 @@ export const ISLANDS: IslandDef[] = [
     ground: 0xf4a64f,
     sky: 0x8fd0f0,
     fog: 0xffe4b8,
-    sun: 0xffd58a,
-    sunIntensity: 3,
-    ambient: 1.1,
+    sun: 0xffaa00,
+    sunIntensity: 2.7,
+    ambient: 1.2,
   },
   {
     id: 'urban',
@@ -205,7 +228,7 @@ export const ISLANDS: IslandDef[] = [
     sky: 0x1e2a4a,
     fog: 0x2f3d66,
     sun: 0xbfd0ff,
-    sunIntensity: 1.4,
+    sunIntensity: 1.3,
     ambient: 0.85,
   },
 ]
