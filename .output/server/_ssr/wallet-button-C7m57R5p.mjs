@@ -3,8 +3,8 @@ import { require_react } from "../_libs/react.mjs";
 import { require_jsx_runtime } from "../_libs/react2.mjs";
 import { ExternalLink, LogOut, Wallet } from "../_libs/lucide-react6.mjs";
 import { toast } from "../_libs/sonner.mjs";
-import { cn } from "./router-Bz_-DSei.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/wallet-button-DDgvN2Wp.js
+import { cn } from "./router-DDEa5rha.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/wallet-button-C7m57R5p.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var CHARACTERS = [

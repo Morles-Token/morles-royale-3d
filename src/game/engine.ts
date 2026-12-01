@@ -128,6 +128,12 @@ type Building = {
   light: THREE.PointLight
 }
 
+type ForestModel = {
+  name: string
+  scene: THREE.Group
+  size: THREE.Vector3
+}
+
 type Door = {
   hinge: THREE.Group
   panel: THREE.Mesh
@@ -231,6 +237,18 @@ const INDUSTRIAL_PROPS = [
   'chimney-medium',
 ]
 
+// Kenney "Mini Forest" vegetation used on the central tropical island.
+const FOREST_MODELS = [
+  'tree',
+  'tree-high',
+  'plant',
+  'rocks-low',
+  'rocks-high',
+  'stones',
+  'patch-grass',
+  'patch-dirt',
+]
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private composer: EffectComposer
@@ -290,6 +308,7 @@ export class Game {
   private cityModelsPromise: Promise<THREE.Group[] | null> | null = null
   private industrialModelsPromise: Promise<THREE.Group[] | null> | null = null
   private industrialPropsPromise: Promise<THREE.Group[] | null> | null = null
+  private forestModelsPromise: Promise<ForestModel[] | null> | null = null
   private debris: Debris[] = []
   private vehicles: Vehicle[] = []
   private bots: Bot[] = []
@@ -834,7 +853,8 @@ export class Game {
 
     // Vegetation / props per biome, rendered as InstancedMesh batches.
     const mats = this.propMaterials()
-    const props = isl.id === 'urban' ? 16 : 34
+    // The central island gets the Kenney mini-forest below instead of palms.
+    const props = isl.id === 'urban' ? 16 : isl.id === 'tropical' ? 0 : 34
     for (let i = 0; i < props; i++) {
       const p = this.freeSpot(isl, r, 1.5, 4)
       if (!p) continue
@@ -844,19 +864,7 @@ export class Game {
         g.add(mesh)
         return mesh
       }
-      if (isl.id === 'tropical') {
-        const trunk = part(this.unitBox, mats.palmTrunk)
-        trunk.scale.set(0.4, 5, 0.4)
-        trunk.position.y = 2.5
-        trunk.rotation.z = 0.12
-        for (let k = 0; k < 5; k++) {
-          const leaf = part(this.unitBox, mats.palmLeaf)
-          leaf.scale.set(3, 0.12, 0.8)
-          leaf.position.set(0.3, 5, 0)
-          leaf.rotation.set(0, (k / 5) * Math.PI * 2, -0.35)
-          leaf.translateX(1.3)
-        }
-      } else if (isl.id === 'snow') {
+      if (isl.id === 'snow') {
         const trunk = part(this.unitBox, mats.pineTrunk)
         trunk.scale.set(0.4, 1.2, 0.4)
         trunk.position.y = 0.6
@@ -893,6 +901,9 @@ export class Game {
       g.rotation.y = r() * Math.PI * 2
       this.instanceProp(g)
     }
+
+    // Central island: Kenney mini-forest (trees, plants, rocks, patches).
+    if (isl.id === 'tropical') this.scatterForest(isl, r)
 
     // Post-apocalyptic debris on the desert island: containers, fuel tanks
     // and chimneys that block movement and can be destroyed.
@@ -1616,6 +1627,91 @@ export class Game {
         4.5,
       )
       this.registerGlbModel(b, model)
+    })
+  }
+
+  /** Loads the Kenney mini-forest models once (GLB), cached. */
+  private loadForestModels(): Promise<ForestModel[] | null> {
+    if (!this.forestModelsPromise) {
+      this.forestModelsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const list = await Promise.all(
+            FOREST_MODELS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/mini_forest/' + name + '.glb',
+              )
+              const scene = gltf.scene
+              const box = new THREE.Box3().setFromObject(scene)
+              return {
+                name,
+                scene,
+                size: box.getSize(new THREE.Vector3()),
+              }
+            }),
+          )
+          return list
+        } catch (err) {
+          console.warn('Mini-forest no disponible.', err)
+          return null
+        }
+      })()
+    }
+    return this.forestModelsPromise
+  }
+
+  /** Paints the tropical island with trees, plants, rocks and grass patches. */
+  private scatterForest(isl: IslandDef, r: () => number) {
+    void this.loadForestModels().then((models) => {
+      if (!models || this.disposed) return
+      const of = (...names: string[]) => {
+        const pool = models.filter((m) => names.includes(m.name))
+        return pool.length ? pool : models
+      }
+      const trees = of('tree', 'tree-high')
+      const plants = of('plant', 'rocks-low', 'rocks-high', 'stones')
+      const patches = of('patch-grass', 'patch-dirt')
+      const add = (
+        model: ForestModel,
+        target: number,
+        patch: boolean,
+        x: number,
+        z: number,
+      ) => {
+        const clone = model.scene.clone(true)
+        const denom = patch
+          ? Math.max(model.size.x, model.size.z)
+          : model.size.y
+        clone.scale.setScalar(denom > 0 ? target / denom : 1)
+        clone.rotation.y = r() * Math.PI * 2
+        clone.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.castShadow = true
+            o.receiveShadow = true
+          }
+        })
+        const box = new THREE.Box3().setFromObject(clone)
+        clone.position.set(
+          x - (box.min.x + box.max.x) / 2,
+          this.groundHeight(x, z) - box.min.y + (patch ? 0.02 : 0),
+          z - (box.min.z + box.max.z) / 2,
+        )
+        this.scene.add(clone)
+      }
+      for (let i = 0; i < 44; i++) {
+        const p = this.freeSpot(isl, r, 1.2, 4)
+        if (!p) continue
+        if (i % 6 === 0) {
+          add(patches[i % patches.length], 7 + r() * 5, true, p[0], p[1])
+        } else if (i % 3 === 0) {
+          add(plants[i % plants.length], 1.6 + r() * 1.8, false, p[0], p[1])
+        } else {
+          add(trees[i % trees.length], 7 + r() * 4.5, false, p[0], p[1])
+        }
+      }
     })
   }
 

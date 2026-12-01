@@ -1,9 +1,9 @@
-import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS, heroSkin } from "./wallet-button-DDgvN2Wp.mjs";
+import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS, heroSkin } from "./wallet-button-C7m57R5p.mjs";
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DodecahedronGeometry, Fog, Group, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PMREMGenerator, PerspectiveCamera, PlaneGeometry, PointLight, Points, PointsMaterial, Raycaster, RepeatWrapping, RingGeometry, SRGBColorSpace, Scene, Timer, TorusGeometry, Vector2, Vector3, WebGLRenderer } from "../_libs/three.mjs";
-import { Humanoid } from "./humanoid-CbmQd5RR.mjs";
-import { ambienceSound, engineStart, engineStop, engineUpdate, hitSound, pickupSound, reloadSound, shot, stepSound } from "./jugar-BzsaX-aA.mjs";
+import { Humanoid } from "./humanoid-CRN1w-IT.mjs";
+import { ambienceSound, engineStart, engineStop, engineUpdate, hitSound, pickupSound, reloadSound, shot, stepSound } from "./jugar-C2xdv1cT.mjs";
 import { EffectComposer, GTAOPass, OutputPass, RenderPass, UnrealBloomPass } from "../_libs/three3.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/engine-CvnGej9V.js
+// node_modules/.nitro/vite/services/ssr/assets/engine-uZlQ0y_e.js
 var MODEL_URLS = {};
 var cache = /* @__PURE__ */ new Map();
 async function loadGltf(url) {
@@ -415,6 +415,16 @@ var INDUSTRIAL_PROPS = [
 	"detail-tank-large",
 	"chimney-medium"
 ];
+var FOREST_MODELS = [
+	"tree",
+	"tree-high",
+	"plant",
+	"rocks-low",
+	"rocks-high",
+	"stones",
+	"patch-grass",
+	"patch-dirt"
+];
 var Game = class {
 	renderer;
 	composer;
@@ -470,6 +480,7 @@ var Game = class {
 	cityModelsPromise = null;
 	industrialModelsPromise = null;
 	industrialPropsPromise = null;
+	forestModelsPromise = null;
 	debris = [];
 	vehicles = [];
 	bots = [];
@@ -855,7 +866,7 @@ var Game = class {
 		}
 		this.addHills(isl, r);
 		const mats = this.propMaterials();
-		const props = isl.id === "urban" ? 16 : 34;
+		const props = isl.id === "urban" ? 16 : isl.id === "tropical" ? 0 : 34;
 		for (let i = 0; i < props; i++) {
 			const p = this.freeSpot(isl, r, 1.5, 4);
 			if (!p) continue;
@@ -865,19 +876,7 @@ var Game = class {
 				g.add(mesh);
 				return mesh;
 			};
-			if (isl.id === "tropical") {
-				const trunk = part(this.unitBox, mats.palmTrunk);
-				trunk.scale.set(.4, 5, .4);
-				trunk.position.y = 2.5;
-				trunk.rotation.z = .12;
-				for (let k = 0; k < 5; k++) {
-					const leaf = part(this.unitBox, mats.palmLeaf);
-					leaf.scale.set(3, .12, .8);
-					leaf.position.set(.3, 5, 0);
-					leaf.rotation.set(0, k / 5 * Math.PI * 2, -.35);
-					leaf.translateX(1.3);
-				}
-			} else if (isl.id === "snow") {
+			if (isl.id === "snow") {
 				const trunk = part(this.unitBox, mats.pineTrunk);
 				trunk.scale.set(.4, 1.2, .4);
 				trunk.position.y = .6;
@@ -910,6 +909,7 @@ var Game = class {
 			g.rotation.y = r() * Math.PI * 2;
 			this.instanceProp(g);
 		}
+		if (isl.id === "tropical") this.scatterForest(isl, r);
 		if (isl.id === "desert") for (let i = 0; i < 18; i++) {
 			const p = this.freeSpot(isl, r, 2.5, 5);
 			if (p) this.addIndustrialProp(p[0], p[1], i);
@@ -1398,6 +1398,62 @@ var Game = class {
 			if (!models || !b.alive || this.disposed) return;
 			const model = this.placeGlbModel(b, models[index % models.length], 4.5);
 			this.registerGlbModel(b, model);
+		});
+	}
+	/** Loads the Kenney mini-forest models once (GLB), cached. */
+	loadForestModels() {
+		if (!this.forestModelsPromise) this.forestModelsPromise = (async () => {
+			try {
+				const { GLTFLoader } = await import("../_libs/three5.mjs").then((n) => n.GLTFLoader_exports);
+				const loader = new GLTFLoader();
+				return await Promise.all(FOREST_MODELS.map(async (name) => {
+					const scene = (await loader.loadAsync("/models/mini_forest/" + name + ".glb")).scene;
+					return {
+						name,
+						scene,
+						size: new Box3().setFromObject(scene).getSize(new Vector3())
+					};
+				}));
+			} catch (err) {
+				console.warn("Mini-forest no disponible.", err);
+				return null;
+			}
+		})();
+		return this.forestModelsPromise;
+	}
+	/** Paints the tropical island with trees, plants, rocks and grass patches. */
+	scatterForest(isl, r) {
+		this.loadForestModels().then((models) => {
+			if (!models || this.disposed) return;
+			const of = (...names) => {
+				const pool = models.filter((m) => names.includes(m.name));
+				return pool.length ? pool : models;
+			};
+			const trees = of("tree", "tree-high");
+			const plants = of("plant", "rocks-low", "rocks-high", "stones");
+			const patches = of("patch-grass", "patch-dirt");
+			const add = (model, target, patch, x, z) => {
+				const clone = model.scene.clone(true);
+				const denom = patch ? Math.max(model.size.x, model.size.z) : model.size.y;
+				clone.scale.setScalar(denom > 0 ? target / denom : 1);
+				clone.rotation.y = r() * Math.PI * 2;
+				clone.traverse((o) => {
+					if (o instanceof Mesh) {
+						o.castShadow = true;
+						o.receiveShadow = true;
+					}
+				});
+				const box = new Box3().setFromObject(clone);
+				clone.position.set(x - (box.min.x + box.max.x) / 2, this.groundHeight(x, z) - box.min.y + (patch ? .02 : 0), z - (box.min.z + box.max.z) / 2);
+				this.scene.add(clone);
+			};
+			for (let i = 0; i < 44; i++) {
+				const p = this.freeSpot(isl, r, 1.2, 4);
+				if (!p) continue;
+				if (i % 6 === 0) add(patches[i % patches.length], 7 + r() * 5, true, p[0], p[1]);
+				else if (i % 3 === 0) add(plants[i % plants.length], 1.6 + r() * 1.8, false, p[0], p[1]);
+				else add(trees[i % trees.length], 7 + r() * 4.5, false, p[0], p[1]);
+			}
 		});
 	}
 	vehicleMat = null;

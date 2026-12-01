@@ -6,10 +6,10 @@ import { ArrowLeft } from "../_libs/lucide-react2.mjs";
 import { Car, Crosshair } from "../_libs/lucide-react4.mjs";
 import { ChevronLeft, ChevronRight, Cross, Heart, Navigation, Plus, RotateCw, Settings2, ShoppingCart, Skull, Users, X } from "../_libs/lucide-react5.mjs";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "../_libs/@radix-ui/react-dialog+[...].mjs";
-import { __exportAll, cn } from "./router-Bz_-DSei.mjs";
-import { CHARACTERS, ISLANDS, WalletButton } from "./wallet-button-DDgvN2Wp.mjs";
-import { Shop, cosmeticsFor, selectCharacter, useInventory } from "./shop-B0wGMfyE.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/jugar-BzsaX-aA.js
+import { __exportAll, cn } from "./router-DDEa5rha.mjs";
+import { CHARACTERS, ISLANDS, WalletButton } from "./wallet-button-C7m57R5p.mjs";
+import { Shop, cosmeticsFor, selectCharacter, useInventory } from "./shop-B5QivhLv.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/jugar-C2xdv1cT.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var ctx = null;
@@ -248,7 +248,7 @@ function CharacterPreview({ characterId, shirt }) {
 		let cancelled = false;
 		(async () => {
 			const THREE = await import("../_libs/three.mjs").then((n) => n.three_module_exports);
-			const { Humanoid } = await import("./humanoid-CbmQd5RR.mjs");
+			const { Humanoid } = await import("./humanoid-CRN1w-IT.mjs");
 			const el = ref.current;
 			if (!el || cancelled) return;
 			const renderer = new THREE.WebGLRenderer({
@@ -1218,7 +1218,7 @@ function Match({ characterId, onRestart, onLobby }) {
 	(0, import_react.useEffect)(() => {
 		setTouch(matchMedia("(pointer: coarse)").matches);
 		let disposed = false;
-		import("./engine-CvnGej9V.mjs").then(({ Game }) => {
+		import("./engine-uZlQ0y_e.mjs").then(({ Game }) => {
 			if (disposed || !mount.current) return;
 			const g = new Game(mount.current, {
 				characterId,

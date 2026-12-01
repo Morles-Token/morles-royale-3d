@@ -9,8 +9,8 @@ import { Slot } from "../_libs/radix-ui__react-slot.mjs";
 import { CircleCheck, Info, LoaderCircle, OctagonX, TriangleAlert } from "../_libs/lucide-react.mjs";
 import { Toaster } from "../_libs/sonner.mjs";
 import { TooltipProvider as TooltipProvider$1 } from "../_libs/radix-ui__react-tooltip.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/router-Bz_-DSei.js
-var router_Bz__DSei_exports = /* @__PURE__ */ __exportAll$1({
+// node_modules/.nitro/vite/services/ssr/assets/router-DDEa5rha.js
+var router_DDEa5rha_exports = /* @__PURE__ */ __exportAll$1({
 	__exportAll: () => __exportAll,
 	cn: () => cn,
 	getRouter: () => getRouter,
@@ -207,15 +207,15 @@ function RootDocument({ children }) {
 		] })]
 	});
 }
-var $$splitComponentImporter$2 = () => import("./routes-Cex-M_Pk.mjs");
+var $$splitComponentImporter$2 = () => import("./routes-Ug14vJrH.mjs");
 var Route$2 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter$2, "component") });
-var $$splitComponentImporter$1 = () => import("./jugar-BzsaX-aA.mjs").then((n) => n.jugar_exports);
+var $$splitComponentImporter$1 = () => import("./jugar-C2xdv1cT.mjs").then((n) => n.jugar_exports);
 var Route$1 = createFileRoute("/jugar")({
 	head: () => ({ meta: [{ title: "Jugar · Morles Royale 3D" }] }),
 	component: lazyRouteComponent($$splitComponentImporter$1, "component")
 });
 /** Android: suggests landscape while the phone is held upright. Dismissible, never blocks play. */
-var $$splitComponentImporter = () => import("./tienda-BWlMBfSz.mjs");
+var $$splitComponentImporter = () => import("./tienda-CY_ew03e.mjs");
 var Route = createFileRoute("/tienda")({
 	head: () => ({ meta: [{ title: "Tienda · Morles Royale 3D" }] }),
 	component: lazyRouteComponent($$splitComponentImporter, "component")
@@ -247,4 +247,4 @@ var getRouter = () => {
 		defaultPreloadStaleTime: 0
 	});
 };
-export { __exportAll, cn, router_Bz__DSei_exports };
+export { __exportAll, cn, router_DDEa5rha_exports };

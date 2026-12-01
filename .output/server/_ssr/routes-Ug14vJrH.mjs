@@ -4,8 +4,8 @@ import { BuildingComplex, Hammer, Snowflake, Sun } from "../_libs/lucide-react3.
 import { Car, Crosshair, Smartphone } from "../_libs/lucide-react4.mjs";
 import { Wallet } from "../_libs/lucide-react6.mjs";
 import { Play } from "../_libs/lucide-react7.mjs";
-import { CHARACTERS, ISLANDS, MLC_TOKEN, WalletButton } from "./wallet-button-DDgvN2Wp.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/routes-Cex-M_Pk.js
+import { CHARACTERS, ISLANDS, MLC_TOKEN, WalletButton } from "./wallet-button-C7m57R5p.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/routes-Ug14vJrH.js
 var import_jsx_runtime = require_jsx_runtime();
 var img = (file, w) => `/.netlify/images?url=/img/${file}&w=${w}&fm=webp`;
 var ISLAND_ART = [

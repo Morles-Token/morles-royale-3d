@@ -2,9 +2,9 @@ import { Link } from "../_libs/@tanstack/react-router+[2...].mjs";
 import { require_jsx_runtime } from "../_libs/react2.mjs";
 import { ArrowLeft } from "../_libs/lucide-react2.mjs";
 import { Play } from "../_libs/lucide-react7.mjs";
-import { MLC_TOKEN, WalletButton } from "./wallet-button-DDgvN2Wp.mjs";
-import { Shop } from "./shop-B0wGMfyE.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/tienda-BWlMBfSz.js
+import { MLC_TOKEN, WalletButton } from "./wallet-button-C7m57R5p.mjs";
+import { Shop } from "./shop-B5QivhLv.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/tienda-CY_ew03e.js
 var import_jsx_runtime = require_jsx_runtime();
 function StorePage() {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {

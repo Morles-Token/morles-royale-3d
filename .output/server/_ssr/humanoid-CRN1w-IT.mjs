@@ -1,7 +1,7 @@
-import { AVATAR_SKINS } from "./wallet-button-DDgvN2Wp.mjs";
+import { AVATAR_SKINS } from "./wallet-button-C7m57R5p.mjs";
 import { AnimationMixer, Box3, BoxGeometry, Color, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, SRGBColorSpace, TextureLoader, Vector3 } from "../_libs/three.mjs";
 import { clone } from "../_libs/three2.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/humanoid-CbmQd5RR.js
+// node_modules/.nitro/vite/services/ssr/assets/humanoid-CRN1w-IT.js
 var promise = null;
 async function loadFbx(url) {
 	const { FBXLoader } = await import("../_libs/three4.mjs").then((n) => n.FBXLoader_exports);
