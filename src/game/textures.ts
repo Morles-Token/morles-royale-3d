@@ -323,6 +323,64 @@ export function wallSurface(
   return maps
 }
 
+/** Log-cabin facade: horizontal timber planks, framed windows and snow at the base. */
+export function cabinSurface(wall: number, seed: number): SurfaceMaps {
+  const windows = (cb: (x: number, y: number) => void) => {
+    for (let i = 0; i < 2; i++)
+      for (let j = 0; j < 2; j++) cb(16 + i * 64, 22 + j * 56)
+  }
+  const color: Draw = (c, s) => {
+    fill(c, s, hex(wall))
+    for (let y = 0; y < 128; y += 16) {
+      c.fillStyle = 'rgba(0,0,0,0.2)'
+      c.fillRect(0, y + 13, 128, 3)
+      c.fillStyle = 'rgba(255,255,255,0.12)'
+      c.fillRect(0, y + 1, 128, 2)
+    }
+    for (let x = 0; x < 128; x += 32) {
+      c.fillStyle = 'rgba(0,0,0,0.14)'
+      c.fillRect(x, 0, 2, 128)
+    }
+    windows((x, y) => {
+      c.fillStyle = '#243a52'
+      c.fillRect(x, y, 34, 30)
+      c.strokeStyle = '#f6ecd6'
+      c.lineWidth = 4
+      c.strokeRect(x, y, 34, 30)
+      c.beginPath()
+      c.moveTo(x + 17, y)
+      c.lineTo(x + 17, y + 30)
+      c.moveTo(x, y + 15)
+      c.lineTo(x + 34, y + 15)
+      c.stroke()
+    })
+    c.fillStyle = 'rgba(255,255,255,0.9)'
+    c.fillRect(0, 112, 128, 16)
+  }
+  const height: Draw = (c) => {
+    for (let y = 0; y < 128; y += 16) {
+      c.fillStyle = y % 32 === 0 ? '#d8d8d8' : '#a8a8a8'
+      c.fillRect(0, y, 128, 13)
+      c.fillStyle = '#505050'
+      c.fillRect(0, y + 13, 128, 3)
+    }
+    windows((x, y) => {
+      c.fillStyle = '#e8e8e8'
+      c.fillRect(x - 3, y - 3, 40, 36)
+      c.fillStyle = '#303030'
+      c.fillRect(x, y, 34, 30)
+    })
+  }
+  const roughness: Draw = (c, s) => {
+    fill(c, s, '#e8e8e8')
+    windows((x, y) => {
+      c.fillStyle = '#202020'
+      c.fillRect(x, y, 34, 30)
+    })
+  }
+  return surface(128, seed, color, height, roughness, 2, 1)
+}
+
 /**
  * Neutral wear layer (near-white so it tints by the material colour): grime,
  * scuffs and fine grain. Shared by every small prop so nothing is flat-shaded.

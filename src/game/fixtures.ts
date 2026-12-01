@@ -203,9 +203,9 @@ export const ISLANDS: IslandDef[] = [
     ground: 0xf2f8ff,
     sky: 0xa8d8f5,
     fog: 0xe6f3ff,
-    sun: 0xeaf6ff,
+    sun: 0xdff2ff,
     sunIntensity: 1.9,
-    ambient: 1.35,
+    ambient: 1.45,
   },
   {
     id: 'desert',

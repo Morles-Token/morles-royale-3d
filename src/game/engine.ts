@@ -19,6 +19,7 @@ import { Humanoid } from './humanoid'
 import { CHARACTERS, heroSkin, ISLANDS, MEDKIT, WEAPONS } from './fixtures'
 import { MODEL_URLS, swapWithModel } from './models'
 import {
+  cabinSurface,
   foliageSurface,
   groundSurface,
   paintedMetalSurface,
@@ -26,7 +27,6 @@ import {
   rng,
   stoneSurface,
   tiled,
-  wallSurface,
   woodSurface,
 } from './textures'
 import type { BiomeId, CharacterDef, IslandDef, WeaponDef } from './fixtures'
@@ -249,6 +249,168 @@ const FOREST_MODELS = [
   'patch-dirt',
 ]
 
+// Kenney "City Kit (Suburban)" houses for the central island.
+const SUBURBAN_MODELS = [
+  'building-type-a',
+  'building-type-b',
+  'building-type-c',
+  'building-type-d',
+  'building-type-e',
+  'building-type-f',
+  'building-type-g',
+  'building-type-h',
+  'building-type-i',
+  'building-type-j',
+  'building-type-k',
+  'building-type-l',
+  'building-type-m',
+  'building-type-n',
+  'building-type-o',
+  'building-type-p',
+  'building-type-q',
+  'building-type-r',
+  'building-type-s',
+  'building-type-t',
+  'building-type-u',
+]
+
+// Kenney "Platformer Kit" decorations for the central and snow islands.
+const PLATFORMER_MODELS = [
+  'tree',
+  'tree-snow',
+  'tree-pine-snow',
+  'tree-pine-snow-small',
+  'hedge',
+  'plant',
+  'flowers',
+  'mushrooms',
+  'rocks',
+  'stones',
+  'fence-straight',
+  'sign',
+  'crate',
+  'barrel',
+  'block-grass-low-large',
+  'block-snow-low-large',
+]
+
+const PLATFORMER_TROPICAL = [
+  'tree',
+  'hedge',
+  'plant',
+  'flowers',
+  'mushrooms',
+  'rocks',
+  'stones',
+  'fence-straight',
+  'sign',
+  'crate',
+  'barrel',
+  'block-grass-low-large',
+]
+
+const PLATFORMER_SNOW = [
+  'tree-snow',
+  'tree-pine-snow',
+  'tree-pine-snow-small',
+  'rocks',
+  'stones',
+  'fence-straight',
+  'sign',
+  'crate',
+  'barrel',
+  'block-snow-low-large',
+]
+
+// Target height (metres) for each platformer decoration.
+const PLATFORMER_SCALE: Record<string, number> = {
+  tree: 7,
+  'tree-snow': 7,
+  'tree-pine-snow': 6,
+  'tree-pine-snow-small': 3.2,
+  hedge: 1.8,
+  plant: 1.6,
+  flowers: 0.9,
+  mushrooms: 0.8,
+  rocks: 1.5,
+  stones: 0.8,
+  'fence-straight': 2,
+  sign: 2.6,
+  crate: 1.4,
+  barrel: 1.5,
+  'block-grass-low-large': 2.4,
+  'block-snow-low-large': 2.4,
+}
+
+// Kenney "Holiday Kit" decorations for the winter village on the snow island.
+const HOLIDAY_MODELS = [
+  'tree-snow-a',
+  'tree-snow-b',
+  'tree-snow-c',
+  'tree-decorated-snow',
+  'snowman',
+  'snowman-hat',
+  'lantern',
+  'present-a-cube',
+  'present-a-rectangle',
+  'present-b-cube',
+  'present-b-round',
+  'reindeer',
+  'sled',
+  'sled-long',
+  'candy-cane-red',
+  'candy-cane-green',
+  'snow-pile',
+  'snow-flat',
+  'snow-flat-large',
+  'rocks-large',
+  'rocks-medium',
+  'rocks-small',
+  'wreath',
+  'nutcracker',
+  'gingerbread-man',
+]
+
+// Modular log-cabin parts from the same kit (assembled in buildCabin).
+const CABIN_PARTS = [
+  'cabin-wall',
+  'cabin-doorway',
+  'cabin-window-a',
+  'cabin-roof',
+  'cabin-roof-snow',
+  'cabin-roof-snow-chimney',
+  'cabin-roof-top',
+  'floor-wood-snow',
+]
+
+const HOLIDAY_SCALE: Record<string, number> = {
+  'tree-snow-a': 5.5,
+  'tree-snow-b': 5.5,
+  'tree-snow-c': 5,
+  'tree-decorated-snow': 6,
+  snowman: 2.2,
+  'snowman-hat': 2.4,
+  lantern: 3.2,
+  'present-a-cube': 1,
+  'present-a-rectangle': 1,
+  'present-b-cube': 1,
+  'present-b-round': 1,
+  reindeer: 2.2,
+  sled: 1.6,
+  'sled-long': 2.2,
+  'candy-cane-red': 1.6,
+  'candy-cane-green': 1.6,
+  'snow-pile': 1.6,
+  'snow-flat': 6,
+  'snow-flat-large': 9,
+  'rocks-large': 3,
+  'rocks-medium': 2.2,
+  'rocks-small': 1.4,
+  wreath: 1.2,
+  nutcracker: 2.6,
+  'gingerbread-man': 1.6,
+}
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private composer: EffectComposer
@@ -309,6 +471,11 @@ export class Game {
   private industrialModelsPromise: Promise<THREE.Group[] | null> | null = null
   private industrialPropsPromise: Promise<THREE.Group[] | null> | null = null
   private forestModelsPromise: Promise<ForestModel[] | null> | null = null
+  private suburbanModelsPromise: Promise<THREE.Group[] | null> | null = null
+  private platformerModelsPromise: Promise<ForestModel[] | null> | null = null
+  private holidayModelsPromise: Promise<ForestModel[] | null> | null = null
+  private cabinPartsPromise: Promise<Record<string, THREE.Group> | null> | null =
+    null
   private debris: Debris[] = []
   private vehicles: Vehicle[] = []
   private bots: Bot[] = []
@@ -328,7 +495,7 @@ export class Game {
   private stepTimer = 0
   private ambienceTimer = 0
   private wood = woodSurface(0x8b5a2b, 1)
-  private wallMaps = new Map<string, ReturnType<typeof wallSurface>>()
+  private wallMaps = new Map<string, ReturnType<typeof cabinSurface>>()
   private unitBox = new THREE.BoxGeometry(1, 1, 1)
   private unitRock = new THREE.DodecahedronGeometry(1)
   private cones = [
@@ -460,16 +627,16 @@ export class Game {
     this.scene.add(this.flash)
 
     const snowGeo = new THREE.BufferGeometry()
-    const pts = new Float32Array(1500 * 3)
+    const pts = new Float32Array(2600 * 3)
     for (let i = 0; i < pts.length; i++) pts[i] = (Math.random() - 0.5) * 60
     snowGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3))
     this.snow = new THREE.Points(
       snowGeo,
       new THREE.PointsMaterial({
         color: 0xffffff,
-        size: 0.15,
+        size: 0.18,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.85,
       }),
     )
     this.snow.visible = false
@@ -824,26 +991,27 @@ export class Game {
         )
         continue
       }
-      // Every house uses the same large footprint so all interiors are walkable.
-      const w = 12 + r() * 8
-      const d = 12 + r() * 8
-      const floors =
-        style.floors[0] +
-        Math.floor(r() * (style.floors[1] - style.floors[0] + 1))
+      if (isl.id === 'tropical') {
+        // Isla Central: Kenney suburban neighbourhood (GLB houses).
+        const w = 12 + r() * 6
+        const d = 12 + r() * 6
+        const height = 7 + r() * 3
+        spot(
+          Math.max(w, d) / 2 + 3,
+          central ? 14 : 6,
+          (x, z) => this.addSuburbanBuilding(x, z, w, d, height, i),
+          true,
+        )
+        continue
+      }
+      // Picos Helados: modular Kenney holiday cabins (log walls + snow roof).
+      const w = 12 + r() * 6
+      const d = 12 + r() * 6
+      const height = 5 + r() * 1.5
       spot(
         Math.max(w, d) / 2 + 3,
         central ? 14 : 6,
-        (x, z) =>
-          this.addBuilding(
-            x,
-            z,
-            w,
-            d,
-            floors,
-            style.walls[i % style.walls.length],
-            style.roof,
-            urban,
-          ),
+        (x, z) => this.addCabinBuilding(x, z, w, d, height, i),
         true,
       )
     }
@@ -904,6 +1072,11 @@ export class Game {
 
     // Central island: Kenney mini-forest (trees, plants, rocks, patches).
     if (isl.id === 'tropical') this.scatterForest(isl, r)
+    // Platformer decorations on the central and snow islands.
+    if (isl.id === 'tropical' || isl.id === 'snow')
+      this.scatterPlatformer(isl, r)
+    // Winter village decorations on the snow island.
+    if (isl.id === 'snow') this.scatterHoliday(isl, r)
 
     // Post-apocalyptic debris on the desert island: containers, fuel tanks
     // and chimneys that block movement and can be destroyed.
@@ -1076,28 +1249,15 @@ export class Game {
     floors: number,
     color: number,
     roof: number,
-    urban: boolean,
   ) {
     const h = floors * 3
     const group = new THREE.Group()
     group.position.set(x, 0, z)
-    const key = `${color}:${urban}`
+    const key = String(color)
     let maps = this.wallMaps.get(key)
-    if (!maps)
-      this.wallMaps.set(
-        key,
-        (maps = wallSurface(
-          color,
-          urban ? '#1e293b' : '#5b8db8',
-          urban,
-          color,
-        )),
-      )
+    if (!maps) this.wallMaps.set(key, (maps = cabinSurface(color, color)))
     // Each building owns its material so damage can darken it independently.
-    const wallMat = pbr(
-      tiled(maps, Math.max(1, Math.round(w / 3)), floors),
-      maps.emissiveMap ? { emissive: 0xffffff, emissiveIntensity: 1.6 } : {},
-    )
+    const wallMat = pbr(tiled(maps, Math.max(1, Math.round(w / 3)), floors))
     const meshes: THREE.Mesh[] = []
     const colliders: Collider[] = []
     // solid=false adds the mesh (so bullets still hit it) without an AABB:
@@ -1207,21 +1367,17 @@ export class Game {
     )
     wall(0, (h + doorH) / 2, partitionZ, partitionDoor, h - doorH, t, false)
 
-    const roofMesh = urban
-      ? this.boxMesh(w + 0.4, 0.4, d + 0.4, this.mat(roof))
-      : this.boxMesh(w + 0.8, 0.6, d + 0.8, this.mat(roof))
+    const roofMesh = this.boxMesh(w + 0.8, 0.6, d + 0.8, this.mat(roof))
     roofMesh.position.y = h + 0.2
     group.add(roofMesh)
-    if (!urban) {
-      const top = new THREE.Mesh(
-        new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.2, 4),
-        this.mat(roof),
-      )
-      top.rotation.y = Math.PI / 4
-      top.position.y = h + 1.5
-      top.castShadow = true
-      group.add(top)
-    }
+    const top = new THREE.Mesh(
+      new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.2, 4),
+      this.mat(roof),
+    )
+    top.rotation.y = Math.PI / 4
+    top.position.y = h + 1.5
+    top.castShadow = true
+    group.add(top)
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(w - 0.8, d - 0.8),
       this.mat(0x6b5b4b),
@@ -1231,7 +1387,7 @@ export class Game {
     floor.userData.building = undefined
     group.add(floor)
     this.scene.add(group)
-    const maxHp = urban ? 200 + floors * 60 : 160
+    const maxHp = 160
     const b: Building = {
       group,
       hp: maxHp,
@@ -1715,6 +1871,338 @@ export class Game {
     })
   }
 
+  /** Loads the Kenney suburban houses once (GLB), cached. */
+  private loadSuburbanModels(): Promise<THREE.Group[] | null> {
+    if (!this.suburbanModelsPromise) {
+      this.suburbanModelsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const scenes = await Promise.all(
+            SUBURBAN_MODELS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/city_suburban/' + name + '.glb',
+              )
+              return gltf.scene
+            }),
+          )
+          return scenes
+        } catch (err) {
+          console.warn(
+            'Modelos suburbanos no disponibles; se usan casas procedurales.',
+            err,
+          )
+          return null
+        }
+      })()
+    }
+    return this.suburbanModelsPromise
+  }
+
+  /** Suburban house for the central island: colliders first, GLB async. */
+  private addSuburbanBuilding(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    height: number,
+    index: number,
+  ) {
+    const group = new THREE.Group()
+    group.position.set(x, 0, z)
+    const b: Building = {
+      group,
+      hp: 220,
+      maxHp: 220,
+      color: 0x8a6b52,
+      wallMat: null,
+      alive: true,
+      w,
+      d,
+      h: height,
+      meshes: [],
+      colliders: [
+        {
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          height,
+        },
+      ],
+      doors: [],
+      light: new THREE.PointLight(0x000000, 0, 1, 2),
+    }
+    this.buildings.push(b)
+    this.scene.add(group)
+    void this.loadSuburbanModels().then((models) => {
+      if (!models || !b.alive || this.disposed) return
+      const model = this.placeGlbModel(
+        b,
+        models[index % models.length],
+        height,
+      )
+      this.registerGlbModel(b, model)
+    })
+  }
+
+  /** Loads the Kenney platformer decorations once (GLB), cached. */
+  private loadPlatformerModels(): Promise<ForestModel[] | null> {
+    if (!this.platformerModelsPromise) {
+      this.platformerModelsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const list = await Promise.all(
+            PLATFORMER_MODELS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/platformer/' + name + '.glb',
+              )
+              const scene = gltf.scene
+              const box = new THREE.Box3().setFromObject(scene)
+              return {
+                name,
+                scene,
+                size: box.getSize(new THREE.Vector3()),
+              }
+            }),
+          )
+          return list
+        } catch (err) {
+          console.warn('Decoraciones del platformer no disponibles.', err)
+          return null
+        }
+      })()
+    }
+    return this.platformerModelsPromise
+  }
+
+  /** Scatters platformer trees, bushes, rocks, fences, crates and mounds. */
+  private scatterPlatformer(isl: IslandDef, r: () => number) {
+    const names = isl.id === 'snow' ? PLATFORMER_SNOW : PLATFORMER_TROPICAL
+    void this.loadPlatformerModels().then((models) => {
+      if (!models || this.disposed) return
+      const pool = models.filter((m) => names.includes(m.name))
+      if (!pool.length) return
+      for (let i = 0; i < 30; i++) {
+        const p = this.freeSpot(isl, r, 1.2, 4)
+        if (!p) continue
+        const model = pool[i % pool.length]
+        const target = PLATFORMER_SCALE[model.name] ?? 2
+        const clone = model.scene.clone(true)
+        clone.scale.setScalar(model.size.y > 0 ? target / model.size.y : 1)
+        clone.rotation.y = r() * Math.PI * 2
+        clone.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.castShadow = true
+            o.receiveShadow = true
+          }
+        })
+        const box = new THREE.Box3().setFromObject(clone)
+        clone.position.set(
+          p[0] - (box.min.x + box.max.x) / 2,
+          this.groundHeight(p[0], p[1]) - box.min.y,
+          p[1] - (box.min.z + box.max.z) / 2,
+        )
+        this.scene.add(clone)
+      }
+    })
+  }
+
+  /** Loads the Kenney holiday decorations once (GLB), cached. */
+  private loadHolidayModels(): Promise<ForestModel[] | null> {
+    if (!this.holidayModelsPromise) {
+      this.holidayModelsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const list = await Promise.all(
+            HOLIDAY_MODELS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/holiday/' + name + '.glb',
+              )
+              const scene = gltf.scene
+              const box = new THREE.Box3().setFromObject(scene)
+              return {
+                name,
+                scene,
+                size: box.getSize(new THREE.Vector3()),
+              }
+            }),
+          )
+          return list
+        } catch (err) {
+          console.warn('Decoraciones de invierno no disponibles.', err)
+          return null
+        }
+      })()
+    }
+    return this.holidayModelsPromise
+  }
+
+  /** Winter village: pines, snowmen, lanterns, presents, reindeer and sleds. */
+  private scatterHoliday(isl: IslandDef, r: () => number) {
+    void this.loadHolidayModels().then((models) => {
+      if (!models || this.disposed) return
+      for (let i = 0; i < 40; i++) {
+        const p = this.freeSpot(isl, r, 1.2, 4)
+        if (!p) continue
+        const model = models[i % models.length]
+        const target = HOLIDAY_SCALE[model.name] ?? 2
+        const patch = model.name.startsWith('snow-flat')
+        const clone = model.scene.clone(true)
+        const denom = patch
+          ? Math.max(model.size.x, model.size.z)
+          : model.size.y
+        clone.scale.setScalar(denom > 0 ? target / denom : 1)
+        clone.rotation.y = r() * Math.PI * 2
+        clone.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.castShadow = true
+            o.receiveShadow = true
+          }
+        })
+        const box = new THREE.Box3().setFromObject(clone)
+        clone.position.set(
+          p[0] - (box.min.x + box.max.x) / 2,
+          this.groundHeight(p[0], p[1]) - box.min.y + (patch ? 0.03 : 0),
+          p[1] - (box.min.z + box.max.z) / 2,
+        )
+        this.scene.add(clone)
+      }
+    })
+  }
+
+  /** Loads the modular holiday-cabin parts once (GLB), cached. */
+  private loadHolidayCabins(): Promise<Record<string, THREE.Group> | null> {
+    if (!this.cabinPartsPromise) {
+      this.cabinPartsPromise = (async () => {
+        try {
+          const { GLTFLoader } = await import(
+            'three/examples/jsm/loaders/GLTFLoader.js'
+          )
+          const loader = new GLTFLoader()
+          const entries = await Promise.all(
+            CABIN_PARTS.map(async (name) => {
+              const gltf = await loader.loadAsync(
+                '/models/holiday/cabin/' + name + '.glb',
+              )
+              return [name, gltf.scene] as const
+            }),
+          )
+          const parts: Record<string, THREE.Group> = {}
+          for (const [name, scene] of entries) parts[name] = scene
+          return parts
+        } catch (err) {
+          console.warn('Cabañas de invierno no disponibles.', err)
+          return null
+        }
+      })()
+    }
+    return this.cabinPartsPromise
+  }
+
+  /** Assembles a 2×1-cell log cabin from the holiday kit parts. */
+  private buildCabin(
+    parts: Record<string, THREE.Group>,
+    index: number,
+  ): THREE.Group {
+    const g = new THREE.Group()
+    const put = (
+      name: string,
+      x: number,
+      z: number,
+      quarters: number,
+      y = 0,
+    ) => {
+      const src = parts[name]
+      if (!src) return
+      const m = src.clone(true)
+      m.position.set(x, y, z)
+      m.rotation.y = (quarters * Math.PI) / 2
+      g.add(m)
+    }
+    // Floor: two 1×1 wooden tiles.
+    put('floor-wood-snow', -0.5, 0, 0)
+    put('floor-wood-snow', 0.5, 0, 0)
+    // Front (+z): doorway on the left cell, window on the right one.
+    put('cabin-doorway', -0.5, 0, 0)
+    put('cabin-window-a', 0.5, 0, 0)
+    // Back (-z) and both ends.
+    put('cabin-wall', -0.5, 0, 2)
+    put('cabin-wall', 0.5, 0, 2)
+    put('cabin-wall', -0.5, 0, 3)
+    put('cabin-wall', 0.5, 0, 1)
+    // Gable roof: two mirrored slopes + the ridge cap.
+    const roofs = ['cabin-roof', 'cabin-roof-snow', 'cabin-roof-snow-chimney']
+    const roof = roofs[index % roofs.length]
+    put(roof, 0.5, 0, 0, 1)
+    put(roof, -0.5, 0, 2, 1)
+    put('cabin-roof-top', 0, 0, 0, 1 + 1.28)
+    return g
+  }
+
+  /** Log cabin for the snow island, assembled from the modular kit. */
+  private addCabinBuilding(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    height: number,
+    index: number,
+  ) {
+    const group = new THREE.Group()
+    group.position.set(x, 0, z)
+    const b: Building = {
+      group,
+      hp: 160,
+      maxHp: 160,
+      color: 0x8b5a2b,
+      wallMat: null,
+      alive: true,
+      w,
+      d,
+      h: height,
+      meshes: [],
+      colliders: [
+        {
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          height,
+        },
+      ],
+      doors: [],
+      light: new THREE.PointLight(0x000000, 0, 1, 2),
+    }
+    this.buildings.push(b)
+    this.scene.add(group)
+    void this.loadHolidayCabins().then((parts) => {
+      if (this.disposed || !b.alive) return
+      if (!parts) {
+        // Graceful fallback: the walkable procedural cabin house.
+        b.alive = false
+        this.scene.remove(group)
+        const idx = this.buildings.indexOf(b)
+        if (idx >= 0) this.buildings.splice(idx, 1)
+        this.addBuilding(x, z, w, d, 2, 0x8b5a2b, 0xf8fafc)
+        return
+      }
+      const model = this.buildCabin(parts, index)
+      model.scale.setScalar(2.3 + Math.random() * 0.4)
+      model.rotation.y = Math.random() * Math.PI * 2
+      b.group.add(model)
+      this.registerGlbModel(b, model)
+    })
+  }
+
   private vehicleMat: THREE.MeshStandardMaterial | null = null
   private addVehicle(x: number, z: number, heading: number) {
     const g = new THREE.Group()
@@ -1929,12 +2417,30 @@ export class Game {
     let pos: THREE.Vector3
     if (buildings.length) {
       const b = buildings[Math.floor(r() * buildings.length)]
-      // Ground-floor interior, in the front room (away from walls/partition).
-      pos = new THREE.Vector3(
-        b.group.position.x + b.w * 0.22,
-        0,
-        b.group.position.z + b.d * 0.22,
-      )
+      // Cabins are solid, so the hostage sits right outside one of its walls.
+      const offsets = [
+        [b.w / 2 + 2, 0],
+        [-b.w / 2 - 2, 0],
+        [0, b.d / 2 + 2],
+        [0, -b.d / 2 - 2],
+      ]
+      pos = new THREE.Vector3()
+      let found = false
+      for (const [ox, oz] of offsets) {
+        const px = b.group.position.x + ox
+        const pz = b.group.position.z + oz
+        if (!this.collides(px, pz, 1)) {
+          pos.set(px, 0, pz)
+          found = true
+          break
+        }
+      }
+      if (!found) {
+        const p = this.freeSpot(isl, r, 1.5, 12, false)
+        pos = p
+          ? new THREE.Vector3(p[0], 0, p[1])
+          : new THREE.Vector3(b.group.position.x, 0, b.group.position.z)
+      }
     } else {
       const p = this.freeSpot(isl, r, 1.5, 12, false)
       pos = p
@@ -2810,7 +3316,7 @@ export class Game {
       const arr = this.snow.geometry.attributes
         .position as THREE.BufferAttribute
       for (let i = 0; i < arr.count; i++) {
-        let y = arr.getY(i) - dt * 3
+        let y = arr.getY(i) - dt * 2.2
         if (y < -5) y = 30
         arr.setY(i, y)
         arr.setX(i, arr.getX(i) + Math.sin(t + i) * dt * 0.3)
