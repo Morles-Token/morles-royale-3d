@@ -6,13 +6,13 @@ import { ArrowLeft } from "../_libs/lucide-react3.mjs";
 import { ChevronLeft, ChevronRight, Navigation, Plus, RotateCw, Settings2, ShoppingCart, X } from "../_libs/lucide-react7.mjs";
 import { Crosshair } from "../_libs/lucide-react8.mjs";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "../_libs/@radix-ui/react-dialog+[...].mjs";
-import { cn } from "./router-C2-3Lz-y.mjs";
-import { Compass, HudEditor, TopCounters, TouchControls, VitalsBar, WeaponPanel, unlockAudio, useKeyboardMouse } from "./controls-CBj2rKA-.mjs";
+import { cn } from "./router-CAHNo0rg.mjs";
+import { Compass, HudEditor, TopCounters, TouchControls, VitalsBar, WeaponPanel, unlockAudio, useKeyboardMouse } from "./controls-mmS5zyHK.mjs";
 import { CHARACTERS, ISLANDS, WEAPONS } from "./fixtures-BUTWHiAe.mjs";
 import { isDebugFpsEnabled } from "./combat-diagnostics-CR8qb5kN.mjs";
-import { WalletButton } from "./wallet-button-Dk1G_nET.mjs";
-import { Shop, WEAPON_SKINS, cosmeticsFor, equipWeaponSkin, selectCharacter, useInventory } from "./shop-CFCv8MQx.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/jugar-BwWOrUID.js
+import { WalletButton } from "./wallet-button-ssBVPLvo.mjs";
+import { Shop, WEAPON_SKINS, cosmeticsFor, equipWeaponSkin, selectCharacter, useInventory } from "./shop-CMjFUGFn.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/jugar-VYEvCGYY.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 /** Small rotating 3D preview of a character, cycling idle → walk → run. */
@@ -24,7 +24,7 @@ function CharacterPreview({ characterId, shirt }) {
 		let cancelled = false;
 		(async () => {
 			const THREE = await import("../_libs/three.mjs").then((n) => n.three_module_exports);
-			const { Humanoid } = await import("./humanoid-mmNtjCEW.mjs");
+			const { Humanoid } = await import("./humanoid-vZ9bgKG_.mjs");
 			const el = ref.current;
 			if (!el || cancelled) return;
 			const renderer = new THREE.WebGLRenderer({
@@ -398,7 +398,7 @@ function Match({ characterId, debugFps, onRestart, onLobby }) {
 	}, []);
 	(0, import_react.useEffect)(() => {
 		let disposed = false;
-		import("./engine-CU3Lu64-.mjs").then(({ Game }) => {
+		import("./engine-VN51oiJl.mjs").then(({ Game }) => {
 			if (disposed || !mount.current) return;
 			const g = new Game(mount.current, {
 				characterId,

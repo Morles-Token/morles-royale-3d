@@ -1,10 +1,10 @@
-import { ambienceSound, engineStart, engineStop, engineUpdate, hitSound, pickupSound, reloadSound, shot, stepSound } from "./controls-CBj2rKA-.mjs";
+import { ambienceSound, engineStart, engineStop, engineUpdate, hitSound, pickupSound, reloadSound, shot, stepSound } from "./controls-mmS5zyHK.mjs";
 import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS, heroSkin } from "./fixtures-BUTWHiAe.mjs";
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DodecahedronGeometry, Fog, Group, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PMREMGenerator, PerspectiveCamera, PlaneGeometry, PointLight, Points, PointsMaterial, Raycaster, RepeatWrapping, RingGeometry, SRGBColorSpace, Scene, Texture, Timer, TorusGeometry, Vector2, Vector3, WebGLRenderer } from "../_libs/three.mjs";
-import { Humanoid } from "./humanoid-mmNtjCEW.mjs";
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Fog, Group, HemisphereLight, Line, LineBasicMaterial, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PMREMGenerator, PerspectiveCamera, PlaneGeometry, PointLight, Points, PointsMaterial, Raycaster, RepeatWrapping, RingGeometry, SRGBColorSpace, Scene, Texture, Timer, TorusGeometry, Vector2, Vector3, WebGLRenderer } from "../_libs/three.mjs";
+import { Humanoid } from "./humanoid-vZ9bgKG_.mjs";
 import { botAccuracy, damageAfterObstacleCheck, isBlockedByObstacle, isWithinWeaponRange, projectileDamage, spreadOffset } from "./combat-diagnostics-CR8qb5kN.mjs";
 import { EffectComposer, GTAOPass, OutputPass, RenderPass, UnrealBloomPass } from "../_libs/three3.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/engine-CU3Lu64-.js
+// node_modules/.nitro/vite/services/ssr/assets/engine-VN51oiJl.js
 var MODEL_URLS = {};
 var cache = /* @__PURE__ */ new Map();
 async function loadGltf(url) {
@@ -307,62 +307,6 @@ function groundSurface(biome, base) {
 	};
 	return surface(256, seed, color, height, roughness, urban ? 3 : 2.2, urban ? 10 : 18);
 }
-/** Log-cabin facade: horizontal timber planks, framed windows and snow at the base. */
-function cabinSurface(wall, seed) {
-	const windows = (cb) => {
-		for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) cb(16 + i * 64, 22 + j * 56);
-	};
-	const color = (c, s) => {
-		fill(c, s, hex(wall));
-		for (let y = 0; y < 128; y += 16) {
-			c.fillStyle = "rgba(0,0,0,0.2)";
-			c.fillRect(0, y + 13, 128, 3);
-			c.fillStyle = "rgba(255,255,255,0.12)";
-			c.fillRect(0, y + 1, 128, 2);
-		}
-		for (let x = 0; x < 128; x += 32) {
-			c.fillStyle = "rgba(0,0,0,0.14)";
-			c.fillRect(x, 0, 2, 128);
-		}
-		windows((x, y) => {
-			c.fillStyle = "#243a52";
-			c.fillRect(x, y, 34, 30);
-			c.strokeStyle = "#f6ecd6";
-			c.lineWidth = 4;
-			c.strokeRect(x, y, 34, 30);
-			c.beginPath();
-			c.moveTo(x + 17, y);
-			c.lineTo(x + 17, y + 30);
-			c.moveTo(x, y + 15);
-			c.lineTo(x + 34, y + 15);
-			c.stroke();
-		});
-		c.fillStyle = "rgba(255,255,255,0.9)";
-		c.fillRect(0, 112, 128, 16);
-	};
-	const height = (c) => {
-		for (let y = 0; y < 128; y += 16) {
-			c.fillStyle = y % 32 === 0 ? "#d8d8d8" : "#a8a8a8";
-			c.fillRect(0, y, 128, 13);
-			c.fillStyle = "#505050";
-			c.fillRect(0, y + 13, 128, 3);
-		}
-		windows((x, y) => {
-			c.fillStyle = "#e8e8e8";
-			c.fillRect(x - 3, y - 3, 40, 36);
-			c.fillStyle = "#303030";
-			c.fillRect(x, y, 34, 30);
-		});
-	};
-	const roughness = (c, s) => {
-		fill(c, s, "#e8e8e8");
-		windows((x, y) => {
-			c.fillStyle = "#202020";
-			c.fillRect(x, y, 34, 30);
-		});
-	};
-	return surface(128, seed, color, height, roughness, 2, 1);
-}
 /** Painted metal with scratches, mud splashes and rust: vehicle bodies. */
 function paintedMetalSurface(paint, seed = 7) {
 	const color = (c, s, r) => {
@@ -422,22 +366,6 @@ function stoneSurface(base) {
 		specks(c, s, r, 300, ["#c0c0c0"], 1, 3);
 	};
 	return surface(128, base, color, height, roughness, 3, 1);
-}
-/** Bark/foliage-style noise so vegetation isn't flat-shaded either. */
-function foliageSurface(base) {
-	const color = (c, s, r) => {
-		fill(c, s, hex(base));
-		specks(c, s, r, 700, ["rgba(0,0,0,0.18)", "rgba(255,255,255,0.1)"], 1, 4);
-	};
-	const height = (c, s, r) => {
-		fill(c, s, "#808080");
-		for (let x = 0; x < s; x += 6) {
-			c.fillStyle = r() > .5 ? "#6a6a6a" : "#9a9a9a";
-			c.fillRect(x, 0, 3, s);
-		}
-	};
-	const roughness = (c, s) => fill(c, s, "#d8d8d8");
-	return surface(64, base, color, height, roughness, 2, 1);
 }
 /** Clones a map set with its own tiling (the image data stays shared on the GPU). */
 function tiled(maps, x, y) {
@@ -581,6 +509,24 @@ var PLATFORMER_SNOW = [
 	"crate",
 	"barrel",
 	"block-snow-low-large"
+];
+var PLATFORMER_DESERT = [
+	"rocks",
+	"stones",
+	"crate",
+	"barrel",
+	"fence-straight",
+	"sign"
+];
+var PLATFORMER_URBAN = [
+	"rocks",
+	"stones",
+	"crate",
+	"barrel",
+	"fence-straight",
+	"sign",
+	"hedge",
+	"plant"
 ];
 var PLATFORMER_SCALE = {
 	tree: 7,
@@ -740,7 +686,6 @@ var Game = class {
 	bots = [];
 	pickups = [];
 	medkitPickups = [];
-	batches = /* @__PURE__ */ new Map();
 	tracers = [];
 	sparks = [];
 	flash;
@@ -754,14 +699,7 @@ var Game = class {
 	stepTimer = 0;
 	ambienceTimer = 0;
 	wood = woodSurface(9132587, 1);
-	wallMaps = /* @__PURE__ */ new Map();
 	unitBox = new BoxGeometry(1, 1, 1);
-	unitRock = new DodecahedronGeometry(1);
-	cones = [
-		new ConeGeometry(2, 2, 7),
-		new ConeGeometry(1.5, 2, 7),
-		new ConeGeometry(1, 2, 7)
-	];
 	bridges = [];
 	hostage = null;
 	hills = [];
@@ -870,7 +808,6 @@ var Game = class {
 		if (opts.training) this.buildTrainingWorld(opts.training);
 		else {
 			this.buildWorld();
-			this.flushInstances();
 			this.addBirds();
 		}
 		this.resize();
@@ -1038,33 +975,6 @@ var Game = class {
 		}
 		return false;
 	}
-	/** Queues every mesh of a temporary prop group as an instance; the group itself is discarded. */
-	instanceProp(g) {
-		g.updateMatrixWorld(true);
-		g.traverse((o) => {
-			if (!(o instanceof Mesh)) return;
-			const key = `${o.geometry.uuid}:${o.material.uuid}`;
-			let b = this.batches.get(key);
-			if (!b) this.batches.set(key, b = {
-				geo: o.geometry,
-				mat: o.material,
-				matrices: []
-			});
-			b.matrices.push(o.matrixWorld.clone());
-		});
-	}
-	flushInstances() {
-		for (const b of this.batches.values()) {
-			const im = new InstancedMesh(b.geo, b.mat, b.matrices.length);
-			b.matrices.forEach((m, i) => im.setMatrixAt(i, m));
-			im.castShadow = true;
-			im.receiveShadow = true;
-			im.computeBoundingSphere();
-			this.scene.add(im);
-			this.solidTargets.push(im);
-		}
-		this.batches.clear();
-	}
 	buildWorld() {
 		const water = new Mesh(new PlaneGeometry(3600, 3600), new MeshStandardMaterial({
 			color: 3127520,
@@ -1200,68 +1110,12 @@ var Game = class {
 			spot(Math.max(w, d) / 2 + 3, central ? 14 : 6, (x, z) => this.addCabinBuilding(x, z, w, d, height, i), true);
 		}
 		this.addHills(isl, r);
-		const mats = this.propMaterials();
-		const props = isl.id === "urban" ? 16 : isl.id === "tropical" ? 0 : 34;
-		for (let i = 0; i < props; i++) {
-			const p = this.freeSpot(isl, r, 1.5, 4);
-			if (!p) continue;
-			const g = new Group();
-			const part = (geo, m) => {
-				const mesh = new Mesh(geo, m);
-				g.add(mesh);
-				return mesh;
-			};
-			if (isl.id === "snow") {
-				const trunk = part(this.unitBox, mats.pineTrunk);
-				trunk.scale.set(.4, 1.2, .4);
-				trunk.position.y = .6;
-				this.cones.forEach((geo, k) => part(geo, k === 2 ? mats.snowCap : mats.pine).position.y = 1.8 + k * 1.2);
-			} else if (isl.id === "desert") {
-				if (r() < .6) {
-					const body = part(this.unitBox, mats.cactus);
-					body.scale.set(.6, 3, .6);
-					body.position.y = 1.5;
-					const arm1 = part(this.unitBox, mats.cactus);
-					arm1.scale.set(.4, 1.2, .4);
-					arm1.position.set(.6, 2, 0);
-					const arm2 = part(this.unitBox, mats.cactus);
-					arm2.scale.set(.4, 1, .4);
-					arm2.position.set(-.6, 1.6, 0);
-				} else {
-					const rock = part(this.unitRock, mats.rock);
-					rock.scale.setScalar(1 + r() * 1.2);
-					rock.position.y = .5;
-				}
-			} else {
-				const pole = part(this.unitBox, mats.pole);
-				pole.scale.set(.2, 5, .2);
-				pole.position.y = 2.5;
-				const lamp = part(this.unitBox, i % 2 ? mats.neonPink : mats.neonCyan);
-				lamp.scale.set(.8, .25, .4);
-				lamp.position.set(.3, 5, 0);
-			}
-			g.position.set(p[0], 0, p[1]);
-			g.rotation.y = r() * Math.PI * 2;
-			this.instanceProp(g);
-		}
 		if (isl.id === "tropical") this.scatterForest(isl, r);
-		if (isl.id === "tropical" || isl.id === "snow") this.scatterPlatformer(isl, r);
+		this.scatterPlatformer(isl, r);
 		if (isl.id === "snow") this.scatterHoliday(isl, r);
 		if (isl.id === "desert") for (let i = 0; i < 18; i++) {
 			const p = this.freeSpot(isl, r, 2.5, 5);
 			if (p) this.addIndustrialProp(p[0], p[1], i);
-		}
-		for (let i = 0; i < 8; i++) {
-			const p = this.freeSpot(isl, r, 1.5, 4);
-			if (!p) continue;
-			const g = new Group();
-			const rock = new Mesh(this.unitRock, isl.id === "snow" ? mats.snowRock : mats.rock);
-			rock.scale.set(.5 + r() * .8, .4 + r() * .5, .5 + r() * .8);
-			rock.position.y = .2;
-			g.add(rock);
-			g.position.set(p[0], 0, p[1]);
-			g.rotation.y = r() * Math.PI * 2;
-			this.instanceProp(g);
 		}
 		for (let i = 0; i < 2; i++) spot(3.5, 8, (x, z) => this.addVehicle(x, z, r() * Math.PI * 2));
 		for (let i = 0; i < 6; i++) spot(1.2, 3, (x, z) => this.addPickup(x, z, WEAPONS[1 + Math.floor(r() * (WEAPONS.length - 1))]));
@@ -1350,123 +1204,7 @@ var Game = class {
 	}
 	propMats = null;
 	propMaterials() {
-		return this.propMats ??= propMaterials(this.mat(2238513));
-	}
-	addBuilding(x, z, w, d, floors, color, roof) {
-		const h = floors * 3;
-		const group = new Group();
-		group.position.set(x, 0, z);
-		const key = String(color);
-		let maps = this.wallMaps.get(key);
-		if (!maps) this.wallMaps.set(key, maps = cabinSurface(color, color));
-		const wallMat = pbr(tiled(maps, Math.max(1, Math.round(w / 3)), floors));
-		const meshes = [];
-		const colliders = [];
-		const wall = (px, py, pz, sx, sy, sz, solid = true) => {
-			if (sx <= 0 || sy <= 0 || sz <= 0) return;
-			const mesh = this.boxMesh(sx, sy, sz, wallMat);
-			mesh.position.set(px, py, pz);
-			group.add(mesh);
-			meshes.push(mesh);
-			if (!solid) return;
-			colliders.push({
-				minX: x + px - sx / 2,
-				maxX: x + px + sx / 2,
-				minZ: z + pz - sz / 2,
-				maxZ: z + pz + sz / 2,
-				height: py + sy / 2
-			});
-		};
-		const t = .35;
-		const doorW = 2;
-		const doorH = 2.2;
-		const frontZ = d / 2 - t / 2;
-		wall(-(w + doorW) / 4, h / 2, frontZ, (w - doorW) / 2, h, t);
-		wall((w + doorW) / 4, h / 2, frontZ, (w - doorW) / 2, h, t);
-		wall(0, (h + doorH) / 2, frontZ, doorW, h - doorH, t, false);
-		const doorPanel = this.boxMesh(1.9, doorH * .94, .1, this.mat(7031339));
-		const hinge = new Group();
-		hinge.position.set(-.95, 0, frontZ - t / 2 - .05);
-		doorPanel.position.set(1.9 / 2, doorH * .94 / 2, 0);
-		hinge.add(doorPanel);
-		group.add(hinge);
-		const doorCollider = {
-			minX: x - doorW / 2,
-			maxX: x + doorW / 2,
-			minZ: z + frontZ - .42,
-			maxZ: z + frontZ - .05,
-			height: doorH * .94
-		};
-		colliders.push(doorCollider);
-		const door = {
-			hinge,
-			panel: doorPanel,
-			collider: doorCollider,
-			hp: 50,
-			open: false,
-			swing: 0
-		};
-		const interiorLight = new PointLight(16769976, 30, 30, 2);
-		interiorLight.position.set(0, Math.min(h - .6, 3), 0);
-		group.add(interiorLight);
-		const windowW = Math.min(1.6, w * .28);
-		const windowBottom = .9;
-		const windowTop = 2.1;
-		const backZ = -d / 2 + t / 2;
-		wall(-(w + windowW) / 4, h / 2, backZ, (w - windowW) / 2, h, t);
-		wall((w + windowW) / 4, h / 2, backZ, (w - windowW) / 2, h, t);
-		wall(0, windowBottom / 2, backZ, windowW, windowBottom, t);
-		wall(0, (windowTop + h) / 2, backZ, windowW, h - windowTop, t, false);
-		for (const side of [-1, 1]) {
-			const sideX = side * (w / 2 - t / 2);
-			wall(sideX, h / 2, -(d + windowW) / 4, t, h, (d - windowW) / 2);
-			wall(sideX, h / 2, (d + windowW) / 4, t, h, (d - windowW) / 2);
-			wall(sideX, windowBottom / 2, 0, t, windowBottom, windowW);
-			wall(sideX, (windowTop + h) / 2, 0, t, h - windowTop, windowW, false);
-		}
-		const partitionZ = 0;
-		const partitionDoor = 1.8;
-		wall(-(w + partitionDoor) / 4, h / 2, partitionZ, (w - partitionDoor) / 2, h, t);
-		wall((w + partitionDoor) / 4, h / 2, partitionZ, (w - partitionDoor) / 2, h, t);
-		wall(0, (h + doorH) / 2, partitionZ, partitionDoor, h - doorH, t, false);
-		const roofMesh = this.boxMesh(w + .8, .6, d + .8, this.mat(roof));
-		roofMesh.position.y = h + .2;
-		group.add(roofMesh);
-		const top = new Mesh(new ConeGeometry(Math.max(w, d) * .72, 2.2, 4), this.mat(roof));
-		top.rotation.y = Math.PI / 4;
-		top.position.y = h + 1.5;
-		top.castShadow = true;
-		group.add(top);
-		const floor = new Mesh(new PlaneGeometry(w - .8, d - .8), this.mat(7035723));
-		floor.rotation.x = -Math.PI / 2;
-		floor.position.y = .02;
-		floor.userData.building = void 0;
-		group.add(floor);
-		this.scene.add(group);
-		const maxHp = 160;
-		const b = {
-			group,
-			hp: maxHp,
-			maxHp,
-			color,
-			wallMat,
-			alive: true,
-			w,
-			d,
-			h,
-			meshes: group.children.filter((child) => child instanceof Mesh),
-			colliders,
-			doors: [door],
-			light: interiorLight
-		};
-		doorPanel.userData.building = b;
-		doorPanel.userData.door = door;
-		b.meshes.push(doorPanel);
-		b.meshes.forEach((mesh) => {
-			mesh.userData.building = b;
-			this.solidTargets.push(mesh);
-		});
-		this.buildings.push(b);
+		return this.propMats ??= propMaterials();
 	}
 	/** Loads the Kenney city models once (GLB), cached. */
 	loadCityModels() {
@@ -1478,7 +1216,7 @@ var Game = class {
 					return (await loader.loadAsync("/models/city_commercial/" + name + ".glb")).scene;
 				}));
 			} catch (err) {
-				console.warn("Modelos de ciudad no disponibles; se usan edificios procedurales.", err);
+				console.warn("Modelos de ciudad no disponibles.", err);
 				return null;
 			}
 		})();
@@ -1589,7 +1327,7 @@ var Game = class {
 					return (await loader.loadAsync("/models/city_industrial/" + name + ".glb")).scene;
 				}));
 			} catch (err) {
-				console.warn("Modelos industriales no disponibles; se usan edificios procedurales.", err);
+				console.warn("Modelos industriales no disponibles.", err);
 				return null;
 			}
 		})();
@@ -1660,6 +1398,9 @@ var Game = class {
 			b.colliders = [...layout.walls, door.collider];
 			Object.assign(door.collider, layout.door);
 			door.hinge.position.set(layout.hingeX, 0, layout.hingeZ);
+			b.light = new PointLight(16769976, 26, 22, 2);
+			b.light.position.set(0, Math.min(b.h - 1, 3.2), 0);
+			b.group.add(b.light);
 		} else b.colliders = [{
 			minX: wb.min.x,
 			maxX: wb.max.x,
@@ -1819,7 +1560,7 @@ var Game = class {
 					return (await loader.loadAsync("/models/city_suburban/" + name + ".glb")).scene;
 				}));
 			} catch (err) {
-				console.warn("Modelos suburbanos no disponibles; se usan casas procedurales.", err);
+				console.warn("Modelos suburbanos no disponibles.", err);
 				return null;
 			}
 		})();
@@ -1893,12 +1634,13 @@ var Game = class {
 	}
 	/** Scatters platformer trees, bushes, rocks, fences, crates and mounds. */
 	scatterPlatformer(isl, r) {
-		const names = isl.id === "snow" ? PLATFORMER_SNOW : PLATFORMER_TROPICAL;
+		const names = isl.id === "snow" ? PLATFORMER_SNOW : isl.id === "desert" ? PLATFORMER_DESERT : isl.id === "urban" ? PLATFORMER_URBAN : PLATFORMER_TROPICAL;
 		this.loadPlatformerModels().then((models) => {
 			if (!models || this.disposed) return;
 			const pool = models.filter((m) => names.includes(m.name));
 			if (!pool.length) return;
-			for (let i = 0; i < 30; i++) {
+			const count = isl.id === "desert" || isl.id === "urban" ? 22 : 30;
+			for (let i = 0; i < count; i++) {
 				const p = this.freeSpot(isl, r, 1.2, 4);
 				if (!p) continue;
 				const model = pool[i % pool.length];
@@ -2049,7 +1791,6 @@ var Game = class {
 				this.scene.remove(group);
 				const idx = this.buildings.indexOf(b);
 				if (idx >= 0) this.buildings.splice(idx, 1);
-				this.addBuilding(x, z, w, d, 2, 9132587, 16317180);
 				return;
 			}
 			const model = this.buildCabin(parts, index);
@@ -2226,7 +1967,7 @@ var Game = class {
 		const candidates = [ISLANDS[1]];
 		const isl = candidates[Math.floor(r() * candidates.length)];
 		const buildings = this.buildings.filter((b) => b.alive && this.islandAt(b.group.position.x, b.group.position.z) === isl);
-		const h = new Humanoid(CHARACTERS[0], 3355443, void 0, false);
+		const h = new Humanoid(CHARACTERS[0], 3355443, heroSkin(CHARACTERS[0].id));
 		h.sit();
 		let pos;
 		if (buildings.length) {
@@ -2389,7 +2130,7 @@ var Game = class {
 		if (!this.over) {
 			this.updateAimAssist(dt);
 			if (!this.vehicle) {
-				const nearDoor = this.nearestClosedDoor(1.4);
+				const nearDoor = this.nearestClosedDoor(2.4);
 				if (nearDoor) this.openDoor(nearDoor.b, nearDoor.d);
 			}
 			if (inp.interact) {
@@ -2564,7 +2305,7 @@ var Game = class {
 			if (!b.alive) continue;
 			for (const d of b.doors) {
 				if (d.open) continue;
-				const dist = Math.hypot(b.group.position.x + d.hinge.position.x - this.pos.x, b.group.position.z + d.hinge.position.z - this.pos.z);
+				const dist = Math.hypot((d.collider.minX + d.collider.maxX) / 2 - this.pos.x, (d.collider.minZ + d.collider.maxZ) / 2 - this.pos.z);
 				if (dist < bd) {
 					bd = dist;
 					best = {
@@ -3225,21 +2966,8 @@ var Game = class {
 		this.renderer.domElement.remove();
 	}
 };
-function propMaterials(pole) {
-	const glow = (c) => new MeshBasicMaterial({ color: new Color(c).multiplyScalar(3.5) });
-	return {
-		palmTrunk: pbr(foliageSurface(9136958)),
-		palmLeaf: pbr(foliageSurface(3050302)),
-		pineTrunk: pbr(foliageSurface(5978654)),
-		pine: pbr(foliageSurface(2055999)),
-		snowCap: pbr(stoneSurface(16317180), { roughness: .6 }),
-		cactus: pbr(foliageSurface(4165447)),
-		rock: pbr(stoneSurface(10512186)),
-		snowRock: pbr(stoneSurface(9082534)),
-		pole,
-		neonPink: glow(16727212),
-		neonCyan: glow(2282478)
-	};
+function propMaterials() {
+	return { rock: pbr(stoneSurface(10512186)) };
 }
 function lerpAngle(a, b, t) {
 	let d = b - a;

@@ -165,10 +165,19 @@ export class Humanoid {
     this.handR.attach(this.gun)
     // Held slightly forward and to the right so it never clips the torso.
     this.gun.position.set(0.02, -0.02, 0.28)
-    if (useAvatar)
-      loadAvatar().then((asset) => {
-        if (asset && !this.avatar) this.installAvatar(asset, skinIndex)
-      })
+    if (useAvatar) {
+      // The old blocky stand-in must never be seen: keep it hidden while the
+      // Kenney avatar loads and reveal it only if loading truly fails.
+      this.body.visible = false
+      loadAvatar()
+        .then((asset) => {
+          if (asset && !this.avatar) this.installAvatar(asset, skinIndex)
+          else if (!asset && !this.avatar) this.body.visible = true
+        })
+        .catch(() => {
+          if (!this.avatar) this.body.visible = true
+        })
+    }
   }
 
   setGunColor(c: number) {
@@ -317,6 +326,15 @@ export class Humanoid {
       current: null,
       baseScale,
       deathT: 0,
+    }
+    // Start the idle clip immediately so the bind pose (T-pose) is never seen.
+    const idle = actions.idle
+    if (idle) {
+      idle.reset()
+      idle.setEffectiveWeight(1)
+      idle.play()
+      this.avatar.current = idle
+      mixer.update(0)
     }
   }
 

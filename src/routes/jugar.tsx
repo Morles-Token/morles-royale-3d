@@ -379,6 +379,8 @@ function Match({
         },
       })
       game.current = g
+      if (import.meta.env.DEV)
+        (window as unknown as { __morlesGame?: unknown }).__morlesGame = g
       setInput(g.input)
       setCanvasEl(mount.current.querySelector('canvas'))
     })

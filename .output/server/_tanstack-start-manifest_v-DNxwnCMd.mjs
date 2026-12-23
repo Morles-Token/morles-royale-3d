@@ -1,4 +1,4 @@
-// node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-B56QPKpW.js
+// node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-DNxwnCMd.js
 var tsrStartManifest = () => ({ routes: {
 	__root__: {
 		filePath: "C:/Users/User/morles-royale-expansion/src/routes/__root.tsx",
@@ -10,7 +10,7 @@ var tsrStartManifest = () => ({ routes: {
 		],
 		css: ["/assets/index-CB3R2ZJ4.css"],
 		preloads: [
-			"/assets/index-J9TKBK1U.js",
+			"/assets/index-KSFZc2J1.js",
 			"/assets/rolldown-runtime-XKyaHtl9.js",
 			"/assets/createLucideIcon-C6avOtuw.js",
 			"/assets/dist-BOXgH1CK.js",
@@ -20,7 +20,7 @@ var tsrStartManifest = () => ({ routes: {
 		scripts: [{ attrs: {
 			type: "module",
 			async: !0,
-			src: "/assets/index-J9TKBK1U.js"
+			src: "/assets/index-KSFZc2J1.js"
 		} }]
 	},
 	"/": {
@@ -38,7 +38,7 @@ var tsrStartManifest = () => ({ routes: {
 		filePath: "C:/Users/User/morles-royale-expansion/src/routes/jugar.tsx",
 		children: void 0,
 		preloads: [
-			"/assets/jugar-CE6XJWi-.js",
+			"/assets/jugar-DoPR73V0.js",
 			"/assets/arrow-left-D0FLX8lt.js",
 			"/assets/wallet-button-CNUh7N5u.js",
 			"/assets/fixtures-Ddz7UF_s.js",
@@ -54,7 +54,7 @@ var tsrStartManifest = () => ({ routes: {
 		filePath: "C:/Users/User/morles-royale-expansion/src/routes/laboratorio.tsx",
 		children: void 0,
 		preloads: [
-			"/assets/laboratorio-CD3aTGV2.js",
+			"/assets/laboratorio-0w7XXLN8.js",
 			"/assets/arrow-left-D0FLX8lt.js",
 			"/assets/crosshair-Cy7lhZJK.js",
 			"/assets/controls-BRbhvSLz.js",

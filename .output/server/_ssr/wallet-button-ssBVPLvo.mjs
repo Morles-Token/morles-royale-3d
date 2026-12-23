@@ -3,9 +3,9 @@ import { require_react } from "../_libs/react.mjs";
 import { require_jsx_runtime } from "../_libs/react2.mjs";
 import { ExternalLink, LogOut, Wallet } from "../_libs/lucide-react5.mjs";
 import { toast } from "../_libs/sonner.mjs";
-import { cn } from "./router-C2-3Lz-y.mjs";
+import { cn } from "./router-CAHNo0rg.mjs";
 import { CATEGORY_WALLETS, MLC_TOKEN } from "./fixtures-BUTWHiAe.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/wallet-button-Dk1G_nET.js
+// node_modules/.nitro/vite/services/ssr/assets/wallet-button-ssBVPLvo.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var BSC_CHAIN_ID = "0x38";

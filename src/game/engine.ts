@@ -29,8 +29,6 @@ import {
 import type { CombatDiagnostic, ShotDiagnostic } from './combat-diagnostics'
 import { suburbanCollisionLayout } from './building-colliders'
 import {
-  cabinSurface,
-  foliageSurface,
   groundSurface,
   paintedMetalSurface,
   pbr,
@@ -207,14 +205,6 @@ type Pickup = { group: THREE.Group; weapon: WeaponDef; taken: boolean }
 
 type Medkit = { group: THREE.Group; taken: boolean }
 
-// Repeated props are collected here while the world is built, then flushed as
-// one InstancedMesh per geometry+material pair.
-type Batch = {
-  geo: THREE.BufferGeometry
-  mat: THREE.Material
-  matrices: THREE.Matrix4[]
-}
-
 type Tracer = { line: THREE.Line; life: number }
 
 const BRIDGE_WIDTH = 9
@@ -352,6 +342,27 @@ const PLATFORMER_SNOW = [
   'crate',
   'barrel',
   'block-snow-low-large',
+]
+
+// Street clutter for the industrial desert and Neon City (no old neon poles).
+const PLATFORMER_DESERT = [
+  'rocks',
+  'stones',
+  'crate',
+  'barrel',
+  'fence-straight',
+  'sign',
+]
+
+const PLATFORMER_URBAN = [
+  'rocks',
+  'stones',
+  'crate',
+  'barrel',
+  'fence-straight',
+  'sign',
+  'hedge',
+  'plant',
 ]
 
 // Target height (metres) for each platformer decoration.
@@ -524,7 +535,6 @@ export class Game {
   private bots: Bot[] = []
   private pickups: Pickup[] = []
   private medkitPickups: Medkit[] = []
-  private batches = new Map<string, Batch>()
   private tracers: Tracer[] = []
   private sparks: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = []
   private flash: THREE.Mesh
@@ -538,14 +548,7 @@ export class Game {
   private stepTimer = 0
   private ambienceTimer = 0
   private wood = woodSurface(0x8b5a2b, 1)
-  private wallMaps = new Map<string, ReturnType<typeof cabinSurface>>()
   private unitBox = new THREE.BoxGeometry(1, 1, 1)
-  private unitRock = new THREE.DodecahedronGeometry(1)
-  private cones = [
-    new THREE.ConeGeometry(2, 2, 7),
-    new THREE.ConeGeometry(1.5, 2, 7),
-    new THREE.ConeGeometry(1, 2, 7),
-  ]
   private bridges: { a: THREE.Vector2; b: THREE.Vector2 }[] = []
   private hostage: {
     h: Humanoid
@@ -701,7 +704,6 @@ export class Game {
     if (opts.training) this.buildTrainingWorld(opts.training)
     else {
       this.buildWorld()
-      this.flushInstances()
       this.addBirds()
     }
     this.resize()
@@ -956,39 +958,6 @@ export class Game {
     return false
   }
 
-  /** Queues every mesh of a temporary prop group as an instance; the group itself is discarded. */
-  private instanceProp(g: THREE.Group) {
-    g.updateMatrixWorld(true)
-    g.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return
-      const key = `${o.geometry.uuid}:${(o.material as THREE.Material).uuid}`
-      let b = this.batches.get(key)
-      if (!b)
-        this.batches.set(
-          key,
-          (b = {
-            geo: o.geometry,
-            mat: o.material as THREE.Material,
-            matrices: [],
-          }),
-        )
-      b.matrices.push(o.matrixWorld.clone())
-    })
-  }
-
-  private flushInstances() {
-    for (const b of this.batches.values()) {
-      const im = new THREE.InstancedMesh(b.geo, b.mat, b.matrices.length)
-      b.matrices.forEach((m, i) => im.setMatrixAt(i, m))
-      im.castShadow = true
-      im.receiveShadow = true
-      im.computeBoundingSphere()
-      this.scene.add(im)
-      this.solidTargets.push(im)
-    }
-    this.batches.clear()
-  }
-
   // ---------- world ----------
   private buildWorld() {
     const water = new THREE.Mesh(
@@ -1166,63 +1135,10 @@ export class Game {
     // Rolling hills (walkable relief) placed away from buildings and props.
     this.addHills(isl, r)
 
-    // Vegetation / props per biome, rendered as InstancedMesh batches.
-    const mats = this.propMaterials()
-    // The central island gets the Kenney mini-forest below instead of palms.
-    const props = isl.id === 'urban' ? 16 : isl.id === 'tropical' ? 0 : 34
-    for (let i = 0; i < props; i++) {
-      const p = this.freeSpot(isl, r, 1.5, 4)
-      if (!p) continue
-      const g = new THREE.Group()
-      const part = (geo: THREE.BufferGeometry, m: THREE.Material) => {
-        const mesh = new THREE.Mesh(geo, m)
-        g.add(mesh)
-        return mesh
-      }
-      if (isl.id === 'snow') {
-        const trunk = part(this.unitBox, mats.pineTrunk)
-        trunk.scale.set(0.4, 1.2, 0.4)
-        trunk.position.y = 0.6
-        this.cones.forEach(
-          (geo, k) =>
-            (part(geo, k === 2 ? mats.snowCap : mats.pine).position.y =
-              1.8 + k * 1.2),
-        )
-      } else if (isl.id === 'desert') {
-        if (r() < 0.6) {
-          const body = part(this.unitBox, mats.cactus)
-          body.scale.set(0.6, 3, 0.6)
-          body.position.y = 1.5
-          const arm1 = part(this.unitBox, mats.cactus)
-          arm1.scale.set(0.4, 1.2, 0.4)
-          arm1.position.set(0.6, 2, 0)
-          const arm2 = part(this.unitBox, mats.cactus)
-          arm2.scale.set(0.4, 1, 0.4)
-          arm2.position.set(-0.6, 1.6, 0)
-        } else {
-          const rock = part(this.unitRock, mats.rock)
-          rock.scale.setScalar(1 + r() * 1.2)
-          rock.position.y = 0.5
-        }
-      } else {
-        const pole = part(this.unitBox, mats.pole)
-        pole.scale.set(0.2, 5, 0.2)
-        pole.position.y = 2.5
-        const lamp = part(this.unitBox, i % 2 ? mats.neonPink : mats.neonCyan)
-        lamp.scale.set(0.8, 0.25, 0.4)
-        lamp.position.set(0.3, 5, 0)
-      }
-      g.position.set(p[0], 0, p[1])
-      g.rotation.y = r() * Math.PI * 2
-      this.instanceProp(g)
-    }
-
-    // Central island: Kenney mini-forest (trees, plants, rocks, patches).
+    // Kenney decorations only: the boxy palms, cacti, pines, neon poles and
+    // rocks from the first version are gone for good.
     if (isl.id === 'tropical') this.scatterForest(isl, r)
-    // Platformer decorations on the central and snow islands.
-    if (isl.id === 'tropical' || isl.id === 'snow')
-      this.scatterPlatformer(isl, r)
-    // Winter village decorations on the snow island.
+    this.scatterPlatformer(isl, r)
     if (isl.id === 'snow') this.scatterHoliday(isl, r)
 
     // Post-apocalyptic debris on the desert island: containers, fuel tanks
@@ -1232,23 +1148,6 @@ export class Game {
         const p = this.freeSpot(isl, r, 2.5, 5)
         if (p) this.addIndustrialProp(p[0], p[1], i)
       }
-    }
-
-    // Scattered boulders on every island (instanced too).
-    for (let i = 0; i < 8; i++) {
-      const p = this.freeSpot(isl, r, 1.5, 4)
-      if (!p) continue
-      const g = new THREE.Group()
-      const rock = new THREE.Mesh(
-        this.unitRock,
-        isl.id === 'snow' ? mats.snowRock : mats.rock,
-      )
-      rock.scale.set(0.5 + r() * 0.8, 0.4 + r() * 0.5, 0.5 + r() * 0.8)
-      rock.position.y = 0.2
-      g.add(rock)
-      g.position.set(p[0], 0, p[1])
-      g.rotation.y = r() * Math.PI * 2
-      this.instanceProp(g)
     }
 
     // Two drivable jeeps per island.
@@ -1385,180 +1284,7 @@ export class Game {
 
   private propMats: ReturnType<typeof propMaterials> | null = null
   private propMaterials() {
-    return (this.propMats ??= propMaterials(this.mat(0x222831)))
-  }
-
-  private addBuilding(
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    floors: number,
-    color: number,
-    roof: number,
-  ) {
-    const h = floors * 3
-    const group = new THREE.Group()
-    group.position.set(x, 0, z)
-    const key = String(color)
-    let maps = this.wallMaps.get(key)
-    if (!maps) this.wallMaps.set(key, (maps = cabinSurface(color, color)))
-    // Each building owns its material so damage can darken it independently.
-    const wallMat = pbr(tiled(maps, Math.max(1, Math.round(w / 3)), floors))
-    const meshes: THREE.Mesh[] = []
-    const colliders: Collider[] = []
-    // solid=false adds the mesh (so bullets still hit it) without an AABB:
-    // lintels above doors/windows must never block the walkable opening.
-    const wall = (
-      px: number,
-      py: number,
-      pz: number,
-      sx: number,
-      sy: number,
-      sz: number,
-      solid = true,
-    ) => {
-      if (sx <= 0 || sy <= 0 || sz <= 0) return
-      const mesh = this.boxMesh(sx, sy, sz, wallMat)
-      mesh.position.set(px, py, pz)
-      group.add(mesh)
-      meshes.push(mesh)
-      if (!solid) return
-      colliders.push({
-        minX: x + px - sx / 2,
-        maxX: x + px + sx / 2,
-        minZ: z + pz - sz / 2,
-        maxZ: z + pz + sz / 2,
-        height: py + sy / 2,
-      })
-    }
-
-    const t = 0.35
-    const doorW = 2
-    const doorH = 2.2
-    const frontZ = d / 2 - t / 2
-    wall(-(w + doorW) / 4, h / 2, frontZ, (w - doorW) / 2, h, t)
-    wall((w + doorW) / 4, h / 2, frontZ, (w - doorW) / 2, h, t)
-    wall(0, (h + doorH) / 2, frontZ, doorW, h - doorH, t, false)
-
-    // Door leaf, hinged on the left side of the opening. It is a thin slab
-    // across the doorway (wide in X, thin in Z) so it reads like a real door.
-    const doorPanel = this.boxMesh(
-      doorW - 0.1,
-      doorH * 0.94,
-      0.1,
-      this.mat(0x6b4a2b),
-    )
-    const hinge = new THREE.Group()
-    hinge.position.set(-doorW / 2 + 0.05, 0, frontZ - t / 2 - 0.05)
-    doorPanel.position.set((doorW - 0.1) / 2, (doorH * 0.94) / 2, 0)
-    hinge.add(doorPanel)
-    group.add(hinge)
-    const doorCollider: Collider = {
-      minX: x - doorW / 2,
-      maxX: x + doorW / 2,
-      minZ: z + frontZ - 0.42,
-      maxZ: z + frontZ - 0.05,
-      height: doorH * 0.94,
-    }
-    colliders.push(doorCollider)
-    const door: Door = {
-      hinge,
-      panel: doorPanel,
-      collider: doorCollider,
-      hp: 50,
-      open: false,
-      swing: 0,
-    }
-
-    // Interior light so rooms are readable once the roof blocks the sun.
-    const interiorLight = new THREE.PointLight(0xffe3b8, 30, 30, 2)
-    interiorLight.position.set(0, Math.min(h - 0.6, 3), 0)
-    group.add(interiorLight)
-
-    const windowW = Math.min(1.6, w * 0.28)
-    const windowBottom = 0.9
-    const windowTop = 2.1
-    const backZ = -d / 2 + t / 2
-    wall(-(w + windowW) / 4, h / 2, backZ, (w - windowW) / 2, h, t)
-    wall((w + windowW) / 4, h / 2, backZ, (w - windowW) / 2, h, t)
-    wall(0, windowBottom / 2, backZ, windowW, windowBottom, t)
-    wall(0, (windowTop + h) / 2, backZ, windowW, h - windowTop, t, false)
-
-    for (const side of [-1, 1]) {
-      const sideX = side * (w / 2 - t / 2)
-      wall(sideX, h / 2, -(d + windowW) / 4, t, h, (d - windowW) / 2)
-      wall(sideX, h / 2, (d + windowW) / 4, t, h, (d - windowW) / 2)
-      wall(sideX, windowBottom / 2, 0, t, windowBottom, windowW)
-      wall(sideX, (windowTop + h) / 2, 0, t, h - windowTop, windowW, false)
-    }
-
-    // Interior partition with a walk-through opening between the two rooms.
-    const partitionZ = 0
-    const partitionDoor = 1.8
-    wall(
-      -(w + partitionDoor) / 4,
-      h / 2,
-      partitionZ,
-      (w - partitionDoor) / 2,
-      h,
-      t,
-    )
-    wall(
-      (w + partitionDoor) / 4,
-      h / 2,
-      partitionZ,
-      (w - partitionDoor) / 2,
-      h,
-      t,
-    )
-    wall(0, (h + doorH) / 2, partitionZ, partitionDoor, h - doorH, t, false)
-
-    const roofMesh = this.boxMesh(w + 0.8, 0.6, d + 0.8, this.mat(roof))
-    roofMesh.position.y = h + 0.2
-    group.add(roofMesh)
-    const top = new THREE.Mesh(
-      new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.2, 4),
-      this.mat(roof),
-    )
-    top.rotation.y = Math.PI / 4
-    top.position.y = h + 1.5
-    top.castShadow = true
-    group.add(top)
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(w - 0.8, d - 0.8),
-      this.mat(0x6b5b4b),
-    )
-    floor.rotation.x = -Math.PI / 2
-    floor.position.y = 0.02
-    floor.userData.building = undefined
-    group.add(floor)
-    this.scene.add(group)
-    const maxHp = 160
-    const b: Building = {
-      group,
-      hp: maxHp,
-      maxHp,
-      color,
-      wallMat,
-      alive: true,
-      w,
-      d,
-      h,
-      meshes: group.children.filter((child) => child instanceof THREE.Mesh),
-      colliders,
-      doors: [door],
-      light: interiorLight,
-    }
-    // The door panel lives inside its hinge, so register it by hand.
-    doorPanel.userData.building = b
-    doorPanel.userData.door = door
-    b.meshes.push(doorPanel)
-    b.meshes.forEach((mesh) => {
-      mesh.userData.building = b
-      this.solidTargets.push(mesh)
-    })
-    this.buildings.push(b)
+    return (this.propMats ??= propMaterials())
   }
 
   /** Loads the Kenney city models once (GLB), cached. */
@@ -1581,7 +1307,7 @@ export class Game {
           return scenes
         } catch (err) {
           console.warn(
-            'Modelos de ciudad no disponibles; se usan edificios procedurales.',
+            'Modelos de ciudad no disponibles.',
             err,
           )
           return null
@@ -1750,7 +1476,7 @@ export class Game {
           return scenes
         } catch (err) {
           console.warn(
-            'Modelos industriales no disponibles; se usan edificios procedurales.',
+            'Modelos industriales no disponibles.',
             err,
           )
           return null
@@ -1851,6 +1577,10 @@ export class Game {
       b.colliders = [...layout.walls, door.collider]
       Object.assign(door.collider, layout.door)
       door.hinge.position.set(layout.hingeX, 0, layout.hingeZ)
+      // Warm interior light so the walkable room reads properly through the door.
+      b.light = new THREE.PointLight(0xffe3b8, 26, 22, 2)
+      b.light.position.set(0, Math.min(b.h - 1, 3.2), 0)
+      b.group.add(b.light)
     } else {
       b.colliders = [
         {
@@ -2078,7 +1808,7 @@ export class Game {
           return scenes
         } catch (err) {
           console.warn(
-            'Modelos suburbanos no disponibles; se usan casas procedurales.',
+            'Modelos suburbanos no disponibles.',
             err,
           )
           return null
@@ -2189,12 +1919,20 @@ export class Game {
 
   /** Scatters platformer trees, bushes, rocks, fences, crates and mounds. */
   private scatterPlatformer(isl: IslandDef, r: () => number) {
-    const names = isl.id === 'snow' ? PLATFORMER_SNOW : PLATFORMER_TROPICAL
+    const names =
+      isl.id === 'snow'
+        ? PLATFORMER_SNOW
+        : isl.id === 'desert'
+          ? PLATFORMER_DESERT
+          : isl.id === 'urban'
+            ? PLATFORMER_URBAN
+            : PLATFORMER_TROPICAL
     void this.loadPlatformerModels().then((models) => {
       if (!models || this.disposed) return
       const pool = models.filter((m) => names.includes(m.name))
       if (!pool.length) return
-      for (let i = 0; i < 30; i++) {
+      const count = isl.id === 'desert' || isl.id === 'urban' ? 22 : 30
+      for (let i = 0; i < count; i++) {
         const p = this.freeSpot(isl, r, 1.2, 4)
         if (!p) continue
         const model = pool[i % pool.length]
@@ -2394,12 +2132,12 @@ export class Game {
     void this.loadHolidayCabins().then((parts) => {
       if (this.disposed || !b.alive) return
       if (!parts) {
-        // Graceful fallback: the walkable procedural cabin house.
+        // No caravan/cabin parts: drop the placeholder instead of bringing
+        // back the old boxy procedural house.
         b.alive = false
         this.scene.remove(group)
         const idx = this.buildings.indexOf(b)
         if (idx >= 0) this.buildings.splice(idx, 1)
-        this.addBuilding(x, z, w, d, 2, 0x8b5a2b, 0xf8fafc)
         return
       }
       const model = this.buildCabin(parts, index)
@@ -2623,7 +2361,11 @@ export class Game {
         b.alive &&
         this.islandAt(b.group.position.x, b.group.position.z) === isl,
     )
-    const h = new Humanoid(CHARACTERS[0], 0x333333, undefined, false)
+    const h = new Humanoid(
+      CHARACTERS[0],
+      0x333333,
+      heroSkin(CHARACTERS[0].id),
+    )
     h.sit()
     let pos: THREE.Vector3
     if (buildings.length) {
@@ -2824,7 +2566,7 @@ export class Game {
       this.updateAimAssist(dt)
       if (!this.vehicle) {
         // Walk-up auto-open so the doorway is never a surprise wall.
-        const nearDoor = this.nearestClosedDoor(1.4)
+        const nearDoor = this.nearestClosedDoor(2.4)
         if (nearDoor) this.openDoor(nearDoor.b, nearDoor.d)
       }
       if (inp.interact) {
@@ -3050,9 +2792,11 @@ export class Game {
       if (!b.alive) continue
       for (const d of b.doors) {
         if (d.open) continue
+        // Measure to the doorway centre (not the hinge) so walking straight
+        // at the door always triggers it.
         const dist = Math.hypot(
-          b.group.position.x + d.hinge.position.x - this.pos.x,
-          b.group.position.z + d.hinge.position.z - this.pos.z,
+          (d.collider.minX + d.collider.maxX) / 2 - this.pos.x,
+          (d.collider.minZ + d.collider.maxZ) / 2 - this.pos.z,
         )
         if (dist < bd) {
           bd = dist
@@ -3919,23 +3663,9 @@ export class Game {
   }
 }
 
-function propMaterials(pole: THREE.Material) {
-  const glow = (c: number) =>
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color(c).multiplyScalar(3.5),
-    })
+function propMaterials() {
   return {
-    palmTrunk: pbr(foliageSurface(0x8b6b3e)),
-    palmLeaf: pbr(foliageSurface(0x2e8b3e)),
-    pineTrunk: pbr(foliageSurface(0x5b3a1e)),
-    pine: pbr(foliageSurface(0x1f5f3f)),
-    snowCap: pbr(stoneSurface(0xf8fafc), { roughness: 0.6 }),
-    cactus: pbr(foliageSurface(0x3f8f47)),
     rock: pbr(stoneSurface(0xa0673a)),
-    snowRock: pbr(stoneSurface(0x8a96a6)),
-    pole,
-    neonPink: glow(0xff3cac),
-    neonCyan: glow(0x22d3ee),
   }
 }
 

@@ -9,8 +9,8 @@ import { Slot } from "../_libs/radix-ui__react-slot.mjs";
 import { CircleCheck, Info, LoaderCircle, OctagonX, TriangleAlert } from "../_libs/lucide-react.mjs";
 import { Toaster } from "../_libs/sonner.mjs";
 import { TooltipProvider as TooltipProvider$1 } from "../_libs/radix-ui__react-tooltip.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/router-C2-3Lz-y.js
-var router_C2_3Lz_y_exports = /* @__PURE__ */ __exportAll$1({
+// node_modules/.nitro/vite/services/ssr/assets/router-CAHNo0rg.js
+var router_CAHNo0rg_exports = /* @__PURE__ */ __exportAll$1({
 	cn: () => cn,
 	getRouter: () => getRouter,
 	router_exports: () => router_exports
@@ -206,20 +206,20 @@ function RootDocument({ children }) {
 		] })]
 	});
 }
-var $$splitComponentImporter$3 = () => import("./routes-DJc1E0Y8.mjs");
+var $$splitComponentImporter$3 = () => import("./routes-D0lmsc88.mjs");
 var Route$3 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter$3, "component") });
-var $$splitComponentImporter$2 = () => import("./jugar-BwWOrUID.mjs");
+var $$splitComponentImporter$2 = () => import("./jugar-VYEvCGYY.mjs");
 var Route$2 = createFileRoute("/jugar")({
 	head: () => ({ meta: [{ title: "Jugar · Morles Royale 3D" }] }),
 	component: lazyRouteComponent($$splitComponentImporter$2, "component")
 });
 /** Android: suggests landscape while the phone is held upright. Dismissible, never blocks play. */
-var $$splitComponentImporter$1 = () => import("./laboratorio-IIJU0xLS.mjs");
+var $$splitComponentImporter$1 = () => import("./laboratorio-lZv1lj0H.mjs");
 var Route$1 = createFileRoute("/laboratorio")({
 	head: () => ({ meta: [{ title: "Laboratorio de combate · Morles Royale" }] }),
 	component: lazyRouteComponent($$splitComponentImporter$1, "component")
 });
-var $$splitComponentImporter = () => import("./tienda-Ljv38_V0.mjs");
+var $$splitComponentImporter = () => import("./tienda-DXS51A9C.mjs");
 var Route = createFileRoute("/tienda")({
 	head: () => ({ meta: [{ title: "Tienda · Morles Royale 3D" }] }),
 	component: lazyRouteComponent($$splitComponentImporter, "component")
@@ -256,4 +256,4 @@ var getRouter = () => {
 		defaultPreloadStaleTime: 0
 	});
 };
-export { cn, router_C2_3Lz_y_exports };
+export { cn, router_CAHNo0rg_exports };

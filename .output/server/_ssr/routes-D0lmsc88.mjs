@@ -5,8 +5,8 @@ import { Car, Smartphone, Wallet } from "../_libs/lucide-react5.mjs";
 import { Crosshair } from "../_libs/lucide-react8.mjs";
 import { Play } from "../_libs/lucide-react10.mjs";
 import { CHARACTERS, ISLANDS, MLC_TOKEN } from "./fixtures-BUTWHiAe.mjs";
-import { WalletButton } from "./wallet-button-Dk1G_nET.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/routes-DJc1E0Y8.js
+import { WalletButton } from "./wallet-button-ssBVPLvo.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/routes-D0lmsc88.js
 var import_jsx_runtime = require_jsx_runtime();
 var img = (file, w) => `/.netlify/images?url=/img/${file}&w=${w}&fm=webp`;
 var ISLAND_ART = [

@@ -1,7 +1,7 @@
 import { AVATAR_SKINS } from "./fixtures-BUTWHiAe.mjs";
 import { AnimationMixer, Box3, BoxGeometry, Color, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, SRGBColorSpace, TextureLoader, Vector3 } from "../_libs/three.mjs";
 import { clone } from "../_libs/three2.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/humanoid-mmNtjCEW.js
+// node_modules/.nitro/vite/services/ssr/assets/humanoid-vZ9bgKG_.js
 var promise = null;
 async function loadFbx(url) {
 	const { FBXLoader } = await import("../_libs/three4.mjs").then((n) => n.FBXLoader_exports);
@@ -186,9 +186,15 @@ var Humanoid = class {
 		this.gun.add(this.muzzle);
 		this.handR.attach(this.gun);
 		this.gun.position.set(.02, -.02, .28);
-		if (useAvatar) loadAvatar().then((asset) => {
-			if (asset && !this.avatar) this.installAvatar(asset, skinIndex);
-		});
+		if (useAvatar) {
+			this.body.visible = false;
+			loadAvatar().then((asset) => {
+				if (asset && !this.avatar) this.installAvatar(asset, skinIndex);
+				else if (!asset && !this.avatar) this.body.visible = true;
+			}).catch(() => {
+				if (!this.avatar) this.body.visible = true;
+			});
+		}
 	}
 	setGunColor(c) {
 		if (this.gunBody.material instanceof MeshStandardMaterial) this.gunBody.material.color.setHex(c);
@@ -293,6 +299,14 @@ var Humanoid = class {
 			baseScale,
 			deathT: 0
 		};
+		const idle = actions.idle;
+		if (idle) {
+			idle.reset();
+			idle.setEffectiveWeight(1);
+			idle.play();
+			this.avatar.current = idle;
+			mixer.update(0);
+		}
 	}
 	updateAvatar(dt, speed) {
 		const a = this.avatar;
