@@ -4,7 +4,7 @@ import { loadAvatar } from './avatar'
 import type { AvatarAsset } from './avatar'
 import type { CharacterDef } from './fixtures'
 
-export type AnimState = 'idle' | 'walk' | 'run' | 'drive' | 'dead' | 'sit'
+export type AnimState = 'idle' | 'walk' | 'run' | 'drive' | 'dead' | 'sit' | 'prone'
 
 // Blocky low-poly humanoid with pivoted limbs so animation is pure rotation.
 export class Humanoid {
@@ -25,6 +25,8 @@ export class Humanoid {
   muzzle = new THREE.Object3D()
   private gunBody!: THREE.Mesh
   private gunTip!: THREE.Mesh
+  private gunAccent!: THREE.MeshStandardMaterial
+  private gunGrip!: THREE.MeshStandardMaterial
   private materials: THREE.MeshStandardMaterial[] = []
   private baseColors: THREE.Color[] = []
 
@@ -133,14 +135,31 @@ export class Humanoid {
       roughness: 0.4,
       metalness: 0.5,
     })
+    this.gunAccent = new THREE.MeshStandardMaterial({
+      color: 0x8b5cf6,
+      emissive: 0x2d124e,
+      emissiveIntensity: 0.35,
+      metalness: 0.55,
+      roughness: 0.35,
+    })
+    this.gunGrip = new THREE.MeshStandardMaterial({
+      color: 0x17151d,
+      roughness: 0.82,
+      metalness: 0.12,
+    })
     const g1 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.6), gunM)
-    const g2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.07), gunM)
+    const g2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.07), this.gunGrip)
     g2.position.set(0, -0.11, -0.12)
-    const g3 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.26), gunM)
+    const g3 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.26), this.gunAccent)
     g3.position.set(0, 0.02, 0.42)
+    const sidePlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.012, 0.045, 0.2),
+      this.gunAccent,
+    )
+    sidePlate.position.set(0.041, 0.01, 0.05)
     this.gunBody = g1
     this.gunTip = g3
-    this.gun.add(g1, g2, g3)
+    this.gun.add(g1, g2, g3, sidePlate)
     this.muzzle.position.set(0, 0.02, 0.58)
     this.gun.add(this.muzzle)
     this.handR.attach(this.gun)
@@ -153,10 +172,24 @@ export class Humanoid {
   }
 
   setGunColor(c: number) {
-    this.gun.children.forEach((m) => {
-      if (m instanceof THREE.Mesh)
-        (m.material as THREE.MeshStandardMaterial).color.setHex(c)
-    })
+    if (this.gunBody.material instanceof THREE.MeshStandardMaterial) {
+      this.gunBody.material.color.setHex(c)
+    }
+  }
+
+  /** Apply an original cosmetic finish while keeping the weapon's shape and stats. */
+  setWeaponSkin(skinId: string) {
+    const palette =
+      skinId === 'hysteria'
+        ? { body: 0x321442, accent: 0xff39d4, glow: 0x74135e, grip: 0x160d1b }
+        : skinId === 'tropical-volt'
+          ? { body: 0x123b3b, accent: 0x4dffd2, glow: 0x0b7564, grip: 0x10221e }
+          : { body: 0x25202f, accent: 0xa78bfa, glow: 0x4c1d95, grip: 0x121019 }
+    const body = this.gunBody.material as THREE.MeshStandardMaterial
+    body.color.setHex(palette.body)
+    this.gunAccent.color.setHex(palette.accent)
+    this.gunAccent.emissive.setHex(palette.glow)
+    this.gunGrip.color.setHex(palette.grip)
   }
 
   /** Reshape the rifle so it roughly matches the equipped weapon. */
@@ -295,7 +328,6 @@ export class Humanoid {
     if (this.state === 'dead') {
       a.deathT = Math.min(1, a.deathT + dt * 2.5)
       a.scene.rotation.x = -a.deathT * Math.PI * 0.5
-      a.mixer.update(dt)
       return
     }
     if (this.state === 'sit') {
@@ -305,14 +337,21 @@ export class Humanoid {
     } else if (this.state === 'drive') {
       target = a.actions.idle
       a.scene.rotation.x = 0
+    } else if (this.state === 'prone') {
+      // Lying face down: lean the whole figure forward without squashing it.
+      target = a.actions.idle
+      a.scene.rotation.x = 1.25
     } else if (this.state === 'run') {
       target = a.actions.run ?? a.actions.idle
       timeScale = 0.9 + speed * 0.3
+      a.scene.rotation.x = 0
     } else if (this.state === 'walk') {
       target = a.actions.run ?? a.actions.idle
       timeScale = 0.4 + speed * 0.35
+      a.scene.rotation.x = 0
     } else {
       target = a.actions.idle
+      a.scene.rotation.x = 0
     }
 
     if (target) {
@@ -328,7 +367,7 @@ export class Humanoid {
     a.mixer.update(dt)
 
     // Crouch: shrink vertically so the head drops while feet stay grounded.
-    const crouchTarget = this.crouching ? 1 : 0
+    const crouchTarget = this.crouching && this.state !== 'prone' ? 1 : 0
     this.crouchT = THREE.MathUtils.lerp(
       this.crouchT,
       crouchTarget,

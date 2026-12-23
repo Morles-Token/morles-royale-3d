@@ -3,12 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Crosshair,
-  Cross,
-  Heart,
   ShoppingCart,
-  Skull,
-  Users,
-  Car,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -17,10 +12,19 @@ import {
   RotateCw,
 } from 'lucide-react'
 import type { Game, GameInput, HudState } from '@/game/engine'
-import { CHARACTERS, ISLANDS } from '@/game/fixtures'
+import type { CombatDiagnostic } from '@/game/combat-diagnostics'
+import { CHARACTERS, ISLANDS, WEAPONS } from '@/game/fixtures'
 import { unlockAudio } from '@/game/audio'
-import { cosmeticsFor, selectCharacter, useInventory } from '@/game/inventory'
+import {
+  cosmeticsFor,
+  equipWeaponSkin,
+  selectCharacter,
+  useInventory,
+  WEAPON_SKINS,
+} from '@/game/inventory'
+import type { WeaponId, WeaponSkinId } from '@/game/inventory'
 import { CharacterPreview } from '@/components/game/character-preview'
+import { Compass, TopCounters, VitalsBar, WeaponPanel } from '@/components/game/hud'
 import { HudEditor, TouchControls, useKeyboardMouse } from '@/components/game/controls'
 import { Shop } from '@/components/shop'
 import { WalletButton } from '@/components/wallet-button'
@@ -32,6 +36,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { isDebugFpsEnabled } from '@/game/combat-diagnostics'
 
 export const Route = createFileRoute('/jugar')({
   head: () => ({ meta: [{ title: 'Jugar · Morles Royale 3D' }] }),
@@ -40,6 +45,8 @@ export const Route = createFileRoute('/jugar')({
 
 function PlayPage() {
   const inv = useInventory()
+  const debugFps =
+    typeof window !== 'undefined' && isDebugFpsEnabled(window.location.search)
   const [started, setStarted] = useState(false)
   const [round, setRound] = useState(0)
 
@@ -57,6 +64,7 @@ function PlayPage() {
     <Match
       key={round}
       characterId={inv.character}
+      debugFps={debugFps}
       onRestart={() => setRound((r) => r + 1)}
       onLobby={() => setStarted(false)}
     />
@@ -97,7 +105,7 @@ function Lobby({
     selectCharacter(next.id)
   }
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-[radial-gradient(ellipse_at_top,#2b1a3d,#0b0f1a_70%)]">
+    <div className="relative min-h-dvh overflow-x-hidden overflow-y-auto bg-[radial-gradient(ellipse_at_top,#2b1a3d,#0b0f1a_70%)]">
       <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4 py-4">
         <header className="flex items-center justify-between gap-2">
           <Link
@@ -196,6 +204,40 @@ function Lobby({
             </div>
           </div>
 
+          <section
+            aria-label="Skins de armas"
+            className="w-full max-w-md rounded-xl border border-white/10 bg-black/30 p-3"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="font-display text-lg">Armería · Skins</h2>
+              <span className="text-xs text-muted-foreground">Se guarda en este dispositivo</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {WEAPONS.map((weapon) => (
+                <label key={weapon.id} className="grid gap-1 text-xs text-muted-foreground">
+                  <span>{weapon.name}</span>
+                  <select
+                    aria-label={`Skin de ${weapon.name}`}
+                    value={inv.weaponSkins?.[weapon.id as WeaponId] ?? 'morles-void'}
+                    onChange={(event) =>
+                      equipWeaponSkin(
+                        weapon.id as WeaponId,
+                        event.target.value as WeaponSkinId,
+                      )
+                    }
+                    className="min-w-0 rounded-md border border-white/15 bg-slate-950 px-2 py-2 text-sm text-white"
+                  >
+                    {WEAPON_SKINS.map((skin) => (
+                      <option key={skin.id} value={skin.id}>
+                        {skin.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </section>
+
           {/* Botón de jugar — abajo del avatar */}
           <div className="w-full max-w-md">
             <button
@@ -228,9 +270,9 @@ function Lobby({
           </div>
 
           <p className="max-w-md text-center text-xs text-muted-foreground">
-            PC: WASD mover · Shift correr · Ctrl/C agacharse · Clic disparar ·
-            Clic derecho apuntar · E abrir puertas o subir/bajar del jeep ·
-            H botiquín · Espacio saltar
+            PC: WASD mover · Shift correr · Ctrl/C agacharse · Z echarse · Clic
+            disparar · Clic derecho apuntar · E abrir puertas o subir/bajar del
+            jeep · H botiquín · Espacio saltar
             <br />
             Android (en horizontal): joystick izquierdo · arrastra a la
             derecha para mirar · FUEGO · ✚ botiquín
@@ -279,10 +321,12 @@ type Feed = { id: number; text: string; kind: string }
 
 function Match({
   characterId,
+  debugFps,
   onRestart,
   onLobby,
 }: {
   characterId: string
+  debugFps: boolean
   onRestart: () => void
   onLobby: () => void
 }) {
@@ -291,12 +335,17 @@ function Match({
   const game = useRef<Game | null>(null)
   const [input, setInput] = useState<GameInput | null>(null)
   const [hud, setHud] = useState<HudState | null>(null)
+  const [debugMetrics, setDebugMetrics] = useState<
+    Extract<CombatDiagnostic, { type: 'fps' }>['data'] | null
+  >(null)
   const [feed, setFeed] = useState<Feed[]>([])
   const [hitKey, setHitKey] = useState(0)
   const [dmgKey, setDmgKey] = useState(0)
   const [banner, setBanner] = useState<string | null>(null)
   const [shopOpen, setShopOpen] = useState(false)
-  const [touch, setTouch] = useState(false)
+  const [touch] = useState(
+    () => typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches,
+  )
   const [canvasEl, setCanvasEl] = useState<HTMLElement | null>(null)
 
   const push = useCallback((text: string, kind: string) => {
@@ -306,13 +355,18 @@ function Match({
   }, [])
 
   useEffect(() => {
-    setTouch(matchMedia('(pointer: coarse)').matches)
     let disposed = false
     import('@/game/engine').then(({ Game }) => {
       if (disposed || !mount.current) return
       const g = new Game(mount.current, {
         characterId,
         cosmetics: cosmeticsFor(inv),
+        debugFps,
+        onDiagnostic: debugFps
+          ? (event) => {
+              if (event.type === 'fps') setDebugMetrics(event.data)
+            }
+          : undefined,
         onHud: setHud,
         onEvent: (e) => {
           if (e.type === 'hit') setHitKey((k) => k + 1)
@@ -343,7 +397,6 @@ function Match({
     if (hud?.over) document.exitPointerLock?.()
   }, [hud?.over])
 
-  const hpPct = Math.max(0, hud?.hp ?? 100)
   return (
     <div className="game-root bg-black">
       <div ref={mount} className="absolute inset-0" />
@@ -409,40 +462,65 @@ function Match({
 
       {/* Top HUD */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between p-3"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 p-3"
         style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
       >
-        <Minimap hud={hud} />
-        <div className="flex gap-2">
-          <Pill
-            icon={<Users className="size-4" />}
-            label={`${hud?.alive ?? '–'}`}
-            title="Vivos"
-          />
-          <Pill
-            icon={<Skull className="size-4" />}
-            label={`${hud?.kills ?? 0}`}
-            title="Bajas"
-          />
-        </div>
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <button
-            onClick={() => {
-              document.exitPointerLock?.()
-              setShopOpen(true)
-            }}
-            className="flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-2 text-xs font-extrabold text-black shadow"
-          >
-            <ShoppingCart className="size-4" /> TIENDA
-          </button>
-          <button
-            onClick={onLobby}
-            className="rounded-md bg-black/50 px-3 py-1.5 text-xs font-bold text-white"
-          >
-            Salir
-          </button>
+        <div className="flex items-start justify-between gap-2">
+          <Minimap hud={hud} />
+          <div className="flex flex-1 flex-col items-center gap-1.5">
+            <Compass yaw={hud?.yaw ?? 0} />
+            <TopCounters alive={hud?.alive} kills={hud?.kills} />
+            {debugFps && (
+              <Pill
+                icon={<span className="text-[10px]">FPS</span>}
+                label={`${debugMetrics?.fps ?? '…'}`}
+                title="Fotogramas por segundo"
+              />
+            )}
+          </div>
+          <div className="flex flex-col items-end gap-2">
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <button
+                onClick={() => {
+                  document.exitPointerLock?.()
+                  setShopOpen(true)
+                }}
+                className="flex items-center gap-1.5 rounded-md border border-amber-300/40 bg-black/60 px-3 py-2 text-xs font-extrabold text-amber-300 backdrop-blur-sm"
+              >
+                <ShoppingCart className="size-4" /> TIENDA
+              </button>
+              <button
+                onClick={onLobby}
+                className="rounded-md border border-white/15 bg-black/60 px-3 py-2 text-xs font-bold text-white backdrop-blur-sm"
+              >
+                Salir
+              </button>
+            </div>
+            <WeaponPanel hud={hud} input={input} />
+          </div>
         </div>
       </div>
+
+      {debugFps && (
+        <div className="pointer-events-none absolute left-3 top-20 z-30 max-w-[min(22rem,65vw)] rounded-md border border-cyan-300/25 bg-slate-950/80 px-3 py-2 font-mono text-[10px] leading-relaxed text-cyan-100 shadow-lg">
+          <div>
+            Fotograma: {debugMetrics?.frameMsMean ?? '…'} ms media ·{' '}
+            {debugMetrics?.frameMsP95 ?? '…'} ms p95 / 5 s
+          </div>
+          <div>
+            Draw calls: {debugMetrics?.drawCalls ?? '…'} · Triángulos:{' '}
+            {debugMetrics?.triangles?.toLocaleString() ?? '…'}
+          </div>
+          <div>
+            Texturas: {debugMetrics?.textureCount ?? '…'} · aprox.{' '}
+            {debugMetrics?.textureMemoryMiB ?? '…'} MiB (RGBA)
+          </div>
+          <div>
+            Bots activos: {debugMetrics?.activeBots ?? '…'} · raycasts visión:{' '}
+            {debugMetrics?.visionRaycasts ?? '…'} / 5 s
+          </div>
+        </div>
+      )}
 
       {/* Kill feed */}
       <div className="pointer-events-none absolute right-3 top-28 z-30 flex flex-col items-end gap-1">
@@ -476,77 +554,10 @@ function Match({
 
       {/* Bottom HUD */}
       <div
-        className="pointer-events-none absolute bottom-3 left-1/2 z-30 w-[min(22rem,60vw)] -translate-x-1/2"
+        className="pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="mb-1 flex items-center justify-between text-xs font-bold text-white drop-shadow">
-          <span className="flex items-center gap-1">
-            {hud?.inVehicle ? (
-              <Car className="size-3.5" />
-            ) : (
-              <Crosshair className="size-3.5" />
-            )}
-            {hud?.inVehicle ? `${hud.speed} km/h` : hud?.weapon}
-          </span>
-          {!hud?.inVehicle && (
-            <span>
-              {hud?.reloading
-                ? 'RECARGANDO…'
-                : `${hud?.ammo ?? 0} / ${hud?.mag ?? 0}`}
-            </span>
-          )}
-        </div>
-        {!hud?.inVehicle && (
-          <div className="mt-1 flex justify-center gap-1 text-[10px] font-bold text-white">
-            {[hud?.primaryWeapon, hud?.secondaryWeapon].map((weapon, index) => (
-              <span
-                key={index}
-                className={cn(
-                  'max-w-[48%] truncate rounded bg-black/55 px-1.5 py-0.5',
-                  hud?.activeWeapon === index &&
-                    'text-amber-300 ring-1 ring-amber-300/70',
-                  !weapon && 'text-white/40',
-                )}
-              >
-                {index + 1} · {weapon ?? 'Vacía'}
-              </span>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <Heart className="size-4 shrink-0 fill-red-500 text-red-500" />
-          <div className="h-3 flex-1 overflow-hidden rounded-full bg-black/50 ring-1 ring-white/30">
-            <div
-              className={cn(
-                'h-full transition-all',
-                hpPct > 40 ? 'bg-emerald-400' : 'bg-red-500',
-              )}
-              style={{ width: `${hpPct}%` }}
-            />
-          </div>
-          <span className="w-8 text-right text-xs font-bold text-white">
-            {hpPct}
-          </span>
-          <span
-            className="flex items-center gap-0.5 rounded bg-black/50 px-1.5 text-xs font-bold text-emerald-300"
-            title="Botiquines"
-          >
-            <Cross className="size-3.5 fill-current" /> {hud?.medkits ?? 0}
-          </span>
-        </div>
-        {!!hud?.healing && (
-          <div className="mt-1.5">
-            <p className="mb-0.5 text-center text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              Curando…
-            </p>
-            <div className="h-1.5 overflow-hidden rounded-full bg-black/50">
-              <div
-                className="h-full bg-emerald-400"
-                style={{ width: `${Math.round(hud.healing * 100)}%` }}
-              />
-            </div>
-          </div>
-        )}
+        <VitalsBar hud={hud} />
       </div>
 
       {touch && <RotateHint />}
@@ -582,6 +593,7 @@ function Match({
           inVehicle={!!hud?.inVehicle}
           nearDoor={!!hud?.nearDoor}
           crouching={!!hud?.crouching}
+          prone={!!hud?.prone}
           nearHostage={!!hud?.nearHostage}
           rescuing={!!hud?.rescuing}
           rescueProgress={hud?.rescueProgress ?? 0}
@@ -597,7 +609,8 @@ function Match({
 
       {!touch && !hud?.over && input && (
         <p className="pointer-events-none absolute bottom-3 left-3 z-30 text-xs text-white/60">
-          Haz clic para controlar la cámara · Ctrl/C agacharse · Esc liberar
+          Haz clic para controlar la cámara · Ctrl/C agacharse · Z echarse ·
+          Esc liberar
         </p>
       )}
 
@@ -696,11 +709,11 @@ function Minimap({ hud }: { hud: HudState | null }) {
   const sz = (z: number) => ((z - MAP.minZ) / (MAP.maxZ - MAP.minZ)) * size
   const scale = size / (MAP.maxX - MAP.minX)
   return (
-    <div className="flex flex-col gap-1">
+    <div className="relative">
       <svg
         width={size}
         height={size}
-        className="rounded-md bg-sky-900/70 ring-1 ring-white/30"
+        className="rounded-lg border-2 border-black/60 bg-slate-900/80 ring-1 ring-white/25"
         style={{ transform: 'scaleX(-1)' }}
       >
         {ISLANDS.slice(1).map((i) => (
@@ -737,7 +750,10 @@ function Minimap({ hud }: { hud: HudState | null }) {
           </g>
         )}
       </svg>
-      <span className="rounded bg-black/55 px-2 py-0.5 text-center text-[11px] font-bold text-white">
+      <span className="absolute -left-1 -top-1 rounded bg-black/85 px-1.5 py-0.5 text-[10px] font-black leading-none text-white">
+        N
+      </span>
+      <span className="mt-1 block rounded bg-black/60 px-2 py-0.5 text-center text-[11px] font-bold text-white">
         {hud?.biome ?? '…'}
       </span>
     </div>

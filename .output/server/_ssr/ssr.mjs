@@ -486,7 +486,7 @@ var HEADERS = { TSS_SHELL: "X-TSS_SHELL" };
 * the dev styles URL for route-scoped CSS collection.
 */
 async function getStartManifest(matchedRoutes) {
-	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-D2dvUWtq.mjs");
+	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-CEs300WO.mjs");
 	const startManifest = tsrStartManifest();
 	let routes = startManifest.routes;
 	routes[rootRouteId];
@@ -1811,7 +1811,7 @@ var getBaseManifest = getProdBaseManifest;
 var createEarlyHintsForRequest = createEarlyHintsCollector;
 async function loadEntries() {
 	const [routerEntry, startEntry, pluginAdapters] = await Promise.all([
-		import("./router-Bx9kqGKh.mjs").then((n) => n.router_Bx9kqGKh_exports).then((n) => n.router_exports),
+		import("./router-CjO2cIXY.mjs").then((n) => n.router_CjO2cIXY_exports).then((n) => n.router_exports),
 		import("./start-BTt3Bt1H.mjs"),
 		import("./empty-plugin-adapters-BiGySXWX.mjs")
 	]);

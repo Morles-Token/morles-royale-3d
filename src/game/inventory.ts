@@ -7,13 +7,26 @@ import type { ShopCategory } from './fixtures'
 const KEY = 'morles-inventory-v1'
 
 export type Purchase = { itemId: string; txHash: string; at: number }
+export type WeaponId = 'pistol' | 'smg' | 'ar' | 'shotgun' | 'sniper'
+export type WeaponSkinId = 'morles-void' | 'hysteria' | 'tropical-volt'
+export const WEAPON_SKINS: { id: WeaponSkinId; name: string; color: string }[] = [
+  { id: 'morles-void', name: 'Vacío Morles', color: '#8b5cf6' },
+  { id: 'hysteria', name: 'Neón Hysteria', color: '#ec4899' },
+  { id: 'tropical-volt', name: 'Voltio Tropical', color: '#2dd4bf' },
+]
 export type Inventory = {
   purchases: Purchase[]
   equipped: Partial<Record<ShopCategory, string>>
+  weaponSkins: Partial<Record<WeaponId, WeaponSkinId>>
   character: string
 }
 
-const empty: Inventory = { purchases: [], equipped: {}, character: 'kai' }
+const empty: Inventory = {
+  purchases: [],
+  equipped: {},
+  weaponSkins: {},
+  character: 'kai',
+}
 let cache: Inventory | null = null
 const subs = new Set<() => void>()
 
@@ -30,7 +43,11 @@ function read(): Inventory {
 
 function write(next: Inventory) {
   cache = next
-  localStorage.setItem(KEY, JSON.stringify(next))
+  try {
+    window.localStorage?.setItem(KEY, JSON.stringify(next))
+  } catch {
+    // Keep the session usable when browser storage is blocked or unavailable.
+  }
   subs.forEach((s) => s())
 }
 
@@ -70,6 +87,11 @@ export function selectCharacter(id: string) {
   write({ ...read(), character: id })
 }
 
+export function equipWeaponSkin(weaponId: WeaponId, skinId: WeaponSkinId) {
+  const inv = read()
+  write({ ...inv, weaponSkins: { ...inv.weaponSkins, [weaponId]: skinId } })
+}
+
 /** Colours for the in-game models based on equipped cosmetics. */
 export function cosmeticsFor(inv: Inventory) {
   const color = (cat: ShopCategory) => {
@@ -80,5 +102,6 @@ export function cosmeticsFor(inv: Inventory) {
     shirt: color('skin'),
     gun: color('arma'),
     vehicle: color('vehiculo'),
+    weaponSkins: inv.weaponSkins,
   }
 }

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as JugarRouteImport } from './routes/jugar'
+import { Route as LaboratorioRouteImport } from './routes/laboratorio'
 import { Route as TiendaRouteImport } from './routes/tienda'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const JugarRoute = JugarRouteImport.update({
   path: '/jugar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LaboratorioRoute = LaboratorioRouteImport.update({
+  id: '/laboratorio',
+  path: '/laboratorio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TiendaRoute = TiendaRouteImport.update({
   id: '/tienda',
   path: '/tienda',
@@ -32,30 +38,34 @@ const TiendaRoute = TiendaRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/jugar': typeof JugarRoute
+  '/laboratorio': typeof LaboratorioRoute
   '/tienda': typeof TiendaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/jugar': typeof JugarRoute
+  '/laboratorio': typeof LaboratorioRoute
   '/tienda': typeof TiendaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/jugar': typeof JugarRoute
+  '/laboratorio': typeof LaboratorioRoute
   '/tienda': typeof TiendaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/jugar' | '/tienda'
+  fullPaths: '/' | '/jugar' | '/laboratorio' | '/tienda'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/jugar' | '/tienda'
-  id: '__root__' | '/' | '/jugar' | '/tienda'
+  to: '/' | '/jugar' | '/laboratorio' | '/tienda'
+  id: '__root__' | '/' | '/jugar' | '/laboratorio' | '/tienda'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   JugarRoute: typeof JugarRoute
+  LaboratorioRoute: typeof LaboratorioRoute
   TiendaRoute: typeof TiendaRoute
 }
 
@@ -75,6 +85,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JugarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/laboratorio': {
+      id: '/laboratorio'
+      path: '/laboratorio'
+      fullPath: '/laboratorio'
+      preLoaderRoute: typeof LaboratorioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tienda': {
       id: '/tienda'
       path: '/tienda'
@@ -88,6 +105,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   JugarRoute: JugarRoute,
+  LaboratorioRoute: LaboratorioRoute,
   TiendaRoute: TiendaRoute,
 }
 export const routeTree = rootRouteImport

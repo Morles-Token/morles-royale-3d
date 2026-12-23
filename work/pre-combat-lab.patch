@@ -1,0 +1,256 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 160f74a..7b4c566 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -164,6 +164,10 @@ type Bot = {
+   hp: number
+   island: IslandDef
+   target: THREE.Vector3
++  lastSeen: THREE.Vector3
++  searchT: number
++  sightT: number
++  canSeePlayer: boolean
+   cooldown: number
+   alive: boolean
+   deadTime: number
+@@ -1132,7 +1136,7 @@ export class Game {
+           z,
+           isl,
+           opponents[i % opponents.length],
+-          WEAPONS[Math.floor(r() * 3)],
++          WEAPONS[Math.floor(r() * WEAPONS.length)],
+         ),
+       )
+   }
+@@ -2391,6 +2395,10 @@ export class Game {
+       hp: 100,
+       island,
+       target: new THREE.Vector3(x, 0, z),
++      lastSeen: new THREE.Vector3(x, 0, z),
++      searchT: 0,
++      sightT: Math.random() * 0.15,
++      canSeePlayer: false,
+       cooldown: 1 + Math.random() * 2,
+       alive: true,
+       deadTime: 0,
+@@ -2968,25 +2976,26 @@ export class Game {
+     this.bots.forEach((b) => b.alive && targets.push(b.hitbox))
+     // When aim assist locks on, the bullet flies straight to the bot's chest
+     // instead of following where the cannon visually points.
+-    const assist = this.aimAssistTarget()
++    const assist = this.input.aim ? this.aimAssistTarget() : null
++    const damagePerPellet = this.weapon.damage / pellets
+ 
+     for (let p = 0; p < pellets; p++) {
+-      const dir = assist
++      const shotDir = assist
+         ? assist.h.root.position
+             .clone()
+             .add(new THREE.Vector3(0, 1.15, 0))
+             .sub(origin)
+             .normalize()
+-        : camDir
+-            .clone()
+-            .add(
+-              new THREE.Vector3(
+-                (Math.random() - 0.5) * spread,
+-                (Math.random() - 0.5) * spread,
+-                (Math.random() - 0.5) * spread,
+-              ),
+-            )
+-            .normalize()
++        : camDir.clone()
++      const dir = shotDir
++        .add(
++          new THREE.Vector3(
++            (Math.random() - 0.5) * spread,
++            (Math.random() - 0.5) * spread,
++            (Math.random() - 0.5) * spread,
++          ),
++        )
++        .normalize()
+       this.raycaster.set(origin, dir)
+       this.raycaster.far = this.weapon.range
+       const hit = this.raycaster.intersectObjects(targets, false)[0]
+@@ -3001,7 +3010,11 @@ export class Game {
+       const building = hit.object.userData.building as Building | undefined
+       if (bot) {
+         const headshot = hit.point.y - bot.h.root.position.y > 1.5
+-        this.damageBot(bot, this.weapon.damage * (headshot ? 1.8 : 1), this.pos)
++        this.damageBot(
++          bot,
++          damagePerPellet * (headshot ? 1.8 : 1),
++          this.pos,
++        )
+         this.spawnSparks(hit.point, 0xff3030, 6)
+         this.opts.onEvent?.({
+           type: 'hit',
+@@ -3009,11 +3022,11 @@ export class Game {
+         })
+       } else if (door && building) {
+         this.spawnSparks(hit.point, 0x8b5a2b, 5)
+-        door.hp -= this.weapon.damage
++        door.hp -= damagePerPellet
+         if (door.hp <= 0) this.openDoor(building, door)
+       } else if (building) {
+         this.spawnSparks(hit.point, 0xcccccc, 4)
+-        this.damageBuilding(building, this.weapon.damage)
++        this.damageBuilding(building, damagePerPellet)
+       }
+     }
+   }
+@@ -3103,11 +3116,29 @@ export class Game {
+       const toPlayer = playerPos.clone().sub(root.position)
+       toPlayer.y = 0
+       const dist = toPlayer.length()
+-      const engaged = !this.over && dist < 38
++      b.sightT -= dt
++      if (dist >= 38 || dist < 0.1) b.canSeePlayer = false
++      else if (b.sightT <= 0) {
++        b.sightT = 0.15 + Math.random() * 0.1
++        const eye = root.position.clone().add(new THREE.Vector3(0, 1.25, 0))
++        const aimPoint = playerPos.clone().add(new THREE.Vector3(0, 1.15, 0))
++        const sight = aimPoint.clone().sub(eye)
++        this.raycaster.set(eye, sight.clone().normalize())
++        this.raycaster.far = sight.length()
++        const blocked = this.raycaster.intersectObjects(
++          this.solidTargets,
++          false,
++        )[0]
++        b.canSeePlayer = !blocked || blocked.distance >= sight.length() - 0.6
++      }
++      const seesPlayer = b.canSeePlayer
++      const engaged = !this.over && dist < 38 && seesPlayer
+       let moveDir = new THREE.Vector3()
+       let running = false
+       if (engaged) {
+-        const desired = 14
++        b.lastSeen.copy(playerPos)
++        b.searchT = 4
++        const desired = THREE.MathUtils.clamp(b.weapon.range * 0.35, 7, 20)
+         if (dist > desired + 3) moveDir = toPlayer.clone().normalize()
+         else if (dist < desired - 4)
+           moveDir = toPlayer.clone().normalize().negate()
+@@ -3125,15 +3156,22 @@ export class Game {
+         )
+         b.h.aiming = true
+         b.cooldown -= dt
+-        if (b.cooldown <= 0) {
++        if (b.cooldown <= 0 && dist <= b.weapon.range) {
+           b.cooldown = 1 / b.weapon.fireRate + 0.6 + Math.random() * 1.2
+           this.botShoot(b, playerPos, dist)
+         }
+       } else {
+         b.h.aiming = false
+-        const toT = b.target.clone().sub(root.position)
++        b.searchT = Math.max(0, b.searchT - dt)
++        const searchTarget = !this.over && b.searchT > 0
++        const toT = (searchTarget ? b.lastSeen : b.target)
++          .clone()
++          .sub(root.position)
+         toT.y = 0
+-        if (toT.length() < 1.5) {
++        if (searchTarget && toT.length() < 2) {
++          b.searchT = 0
++          b.target.copy(root.position)
++        } else if (toT.length() < 1.5) {
+           const hostage = this.hostage
+           if (
+             hostage &&
+@@ -3184,7 +3222,11 @@ export class Game {
+     b.h.recoil(b.weapon.recoil)
+     const muzzle = b.h.muzzle.getWorldPosition(new THREE.Vector3())
+     const hitChance =
+-      THREE.MathUtils.clamp(0.55 - dist / 70, 0.08, 0.5) *
++      THREE.MathUtils.clamp(
++        0.72 - b.weapon.spread * 3 - (dist / b.weapon.range) * 0.35,
++        0.08,
++        0.65,
++      ) *
+       (this.vehicle ? 0.6 : 1) *
+       (this.crouching ? 0.35 : 1)
+     let hit = Math.random() < hitChance
+diff --git a/src/game/fixtures.ts b/src/game/fixtures.ts
+index 396559f..ee5270a 100644
+--- a/src/game/fixtures.ts
++++ b/src/game/fixtures.ts
+@@ -253,43 +253,43 @@ export const WEAPONS: WeaponDef[] = [
+   {
+     id: 'pistol',
+     name: 'Pistola M9',
+-    damage: 14,
+-    fireRate: 3,
+-    range: 60,
+-    spread: 0.02,
+-    recoil: 0.5,
++    damage: 17,
++    fireRate: 3.2,
++    range: 55,
++    spread: 0.018,
++    recoil: 0.45,
+     color: 0x333333,
+     mag: 12,
+   },
+   {
+     id: 'smg',
+     name: 'SMG Vortex',
+-    damage: 9,
+-    fireRate: 11,
+-    range: 45,
+-    spread: 0.05,
+-    recoil: 0.35,
++    damage: 8,
++    fireRate: 12,
++    range: 42,
++    spread: 0.045,
++    recoil: 0.4,
+     color: 0x1e3a8a,
+     mag: 30,
+   },
+   {
+     id: 'ar',
+     name: 'Rifle AK-M',
+-    damage: 18,
+-    fireRate: 7,
+-    range: 80,
+-    spread: 0.03,
+-    recoil: 0.7,
++    damage: 16,
++    fireRate: 6.5,
++    range: 75,
++    spread: 0.025,
++    recoil: 0.8,
+     color: 0x7c4a1e,
+     mag: 30,
+   },
+   {
+     id: 'shotgun',
+     name: 'Escopeta M1887',
+-    damage: 45,
+-    fireRate: 1.2,
+-    range: 22,
+-    spread: 0.08,
++    damage: 42,
++    fireRate: 1.1,
++    range: 20,
++    spread: 0.075,
+     recoil: 1.4,
+     color: 0x52341c,
+     mag: 6,
+@@ -297,11 +297,11 @@ export const WEAPONS: WeaponDef[] = [
+   {
+     id: 'sniper',
+     name: 'Sniper AWM',
+-    damage: 85,
+-    fireRate: 0.8,
+-    range: 160,
+-    spread: 0.002,
+-    recoil: 1.8,
++    damage: 90,
++    fireRate: 0.65,
++    range: 150,
++    spread: 0.003,
++    recoil: 1.9,
+     color: 0x14532d,
+     mag: 5,
+   },

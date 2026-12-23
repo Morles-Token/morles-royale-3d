@@ -1,7 +1,5 @@
-// Realistic Web Audio synthesis: gunshots are filtered white-noise bursts
-// (the classic powder-explosion model), engines are detuned saw/square
-// oscillators whose pitch follows the vehicle speed, and small effects stay
-// procedural. Everything routes through a limiter so nothing clips.
+// Weapon shots use local licensed samples with procedural fallback. Engines
+// and smaller effects stay procedural and route through a shared limiter.
 
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
@@ -29,6 +27,7 @@ export function unlockAudio() {
     limiter.connect(ctx.destination)
   }
   if (ctx.state === 'suspended') void ctx.resume()
+  void loadGunSamples()
 }
 
 /** The shared context, or null until unlockAudio() has run. */
@@ -38,6 +37,44 @@ export function audioContext() {
 
 // ---------------------------------------------------------------- noise
 let noise: AudioBuffer | null = null
+// Sources: Pixabay Content License; files are named by their existing weapon.
+// Pistol 101923, SMG 79846, rifle 391562, shotgun 352038, sniper 129927.
+const GUN_SAMPLE_URLS: Record<string, string> = {
+  pistol: '/audio/weapons/pistol.mp3',
+  smg: '/audio/weapons/smg.mp3',
+  ar: '/audio/weapons/rifle.mp3',
+  shotgun: '/audio/weapons/shotgun.mp3',
+  sniper: '/audio/weapons/sniper.mp3',
+}
+const gunSamples = new Map<string, AudioBuffer>()
+let gunSamplesPromise: Promise<void> | null = null
+let gunSamplesFailed = false
+
+export function weaponShotSampleUrl(weaponId: string) {
+  return GUN_SAMPLE_URLS[weaponId] ?? GUN_SAMPLE_URLS.pistol
+}
+
+function loadGunSamples() {
+  const c = ctx
+  if (!c || gunSamplesPromise || gunSamplesFailed) return gunSamplesPromise
+
+  gunSamplesPromise = Promise.all(
+    Object.entries(GUN_SAMPLE_URLS).map(async ([weaponId, url]) => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`Unable to load ${url}`)
+      const buffer = await c.decodeAudioData(await response.arrayBuffer())
+      gunSamples.set(weaponId, buffer)
+    }),
+  )
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      gunSamples.clear()
+      gunSamplesFailed = true
+      console.warn('No se pudieron cargar las muestras de armas.', error)
+    })
+
+  return gunSamplesPromise
+}
 
 function noiseBuffer(c: AudioContext) {
   if (!noise) {
@@ -75,13 +112,22 @@ function blip(
   osc.stop(at + duration + 0.03)
 }
 
-function thump(c: AudioContext, at: number, volume: number, duration: number) {
+function thump(
+  c: AudioContext,
+  at: number,
+  volume: number,
+  duration: number,
+  frequency = 115,
+) {
   if (!master) return
   const osc = c.createOscillator()
   const g = c.createGain()
   osc.type = 'sine'
-  osc.frequency.setValueAtTime(115, at)
-  osc.frequency.exponentialRampToValueAtTime(38, at + duration * 0.9)
+  osc.frequency.setValueAtTime(frequency, at)
+  osc.frequency.exponentialRampToValueAtTime(
+    Math.max(32, frequency * 0.34),
+    at + duration * 0.9,
+  )
   g.gain.setValueAtTime(volume, at)
   g.gain.exponentialRampToValueAtTime(0.001, at + duration)
   osc.connect(g)
@@ -122,29 +168,88 @@ type GunProfile = {
   lowpass: number
   gain: number
   boom: number
+  thumpHz: number
   echo: number
 }
 
 const GUNS: Record<string, GunProfile> = {
-  pistol: { duration: 0.11, lowpass: 2200, gain: 0.55, boom: 0.15, echo: 0 },
-  smg: { duration: 0.07, lowpass: 1700, gain: 0.4, boom: 0.1, echo: 0 },
-  ar: { duration: 0.13, lowpass: 1400, gain: 0.5, boom: 0.2, echo: 0 },
-  shotgun: { duration: 0.26, lowpass: 900, gain: 0.62, boom: 0.35, echo: 0 },
-  sniper: { duration: 0.4, lowpass: 750, gain: 0.7, boom: 0.4, echo: 0.16 },
+  pistol: {
+    duration: 0.1,
+    lowpass: 2600,
+    gain: 0.5,
+    boom: 0.14,
+    thumpHz: 155,
+    echo: 0,
+  },
+  smg: {
+    duration: 0.06,
+    lowpass: 1950,
+    gain: 0.36,
+    boom: 0.08,
+    thumpHz: 125,
+    echo: 0,
+  },
+  ar: {
+    duration: 0.12,
+    lowpass: 1650,
+    gain: 0.48,
+    boom: 0.2,
+    thumpHz: 100,
+    echo: 0,
+  },
+  shotgun: {
+    duration: 0.32,
+    lowpass: 1100,
+    gain: 0.58,
+    boom: 0.38,
+    thumpHz: 72,
+    echo: 0,
+  },
+  sniper: {
+    duration: 0.42,
+    lowpass: 850,
+    gain: 0.64,
+    boom: 0.44,
+    thumpHz: 52,
+    echo: 0.16,
+  },
 }
 
-/** Gunshot: filtered noise burst + low thump; the sniper adds a tail echo. */
+export function weaponShotProfile(weaponId: string) {
+  return GUNS[weaponId] ?? GUNS.pistol
+}
+
+function playGunSample(c: AudioContext, weaponId: string, gain: number) {
+  const sample = gunSamples.get(weaponId) ?? gunSamples.get('pistol')
+  if (!sample || !master) return false
+  const source = c.createBufferSource()
+  const volume = c.createGain()
+  source.buffer = sample
+  volume.gain.value = gain
+  source.connect(volume).connect(master)
+  source.start(c.currentTime)
+  return true
+}
+
+function playProceduralShot(c: AudioContext, weaponId: string) {
+  const p = weaponShotProfile(weaponId)
+  const at = c.currentTime
+  whoosh(c, at, p, p.gain)
+  thump(c, at, p.boom, p.duration, p.thumpHz)
+  if (p.echo > 0) {
+    whoosh(c, at + p.echo, p, p.gain * 0.3, 0.5)
+    thump(c, at + p.echo, p.boom * 0.3, p.duration * 0.7, p.thumpHz * 0.8)
+  }
+}
+
+/** Play the matching downloaded weapon sample, with synthesis as load fallback. */
 export function shot(weaponId: string) {
   const c = ctx
   if (!c || !master) return
-  const p = GUNS[weaponId] ?? GUNS.pistol
-  const at = c.currentTime
-  whoosh(c, at, p, p.gain)
-  thump(c, at, p.boom, p.duration)
-  if (p.echo > 0) {
-    whoosh(c, at + p.echo, p, p.gain * 0.3, 0.5)
-    thump(c, at + p.echo, p.boom * 0.3, p.duration * 0.7)
-  }
+  const p = weaponShotProfile(weaponId)
+  if (playGunSample(c, weaponId, p.gain)) return
+  void loadGunSamples()
+  playProceduralShot(c, weaponId)
 }
 
 export function reloadSound() {

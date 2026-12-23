@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { GameInput } from '@/game/engine'
 import { unlockAudio } from '@/game/audio'
 import { cn } from '@/lib/utils'
+import { HudIcon, weaponIcon } from './hud'
 
 // GameInput is intentionally mutable and shared with the render loop.
 /* eslint-disable react-hooks/immutability, react-hooks/refs */
@@ -12,6 +13,7 @@ type Props = {
   inVehicle: boolean
   nearDoor: boolean
   crouching: boolean
+  prone: boolean
   nearHostage: boolean
   rescuing: boolean
   rescueProgress: number
@@ -27,6 +29,7 @@ export type ControlId =
   | 'aim'
   | 'jump'
   | 'crouch'
+  | 'prone'
   | 'heal'
   | 'weapon1'
   | 'weapon2'
@@ -50,6 +53,7 @@ const CONTROL_IDS: ControlId[] = [
   'aim',
   'jump',
   'crouch',
+  'prone',
   'heal',
   'weapon1',
   'weapon2',
@@ -62,6 +66,7 @@ const CONTROL_BASE: Record<ControlId, number> = {
   aim: 56,
   jump: 56,
   crouch: 56,
+  prone: 56,
   heal: 56,
   weapon1: 48,
   weapon2: 48,
@@ -73,6 +78,7 @@ const DEFAULT_LAYOUT: HudLayout = {
   aim: { x: 0.9, y: 0.4, scale: 1 },
   jump: { x: 0.72, y: 0.78, scale: 1 },
   crouch: { x: 0.62, y: 0.78, scale: 1 },
+  prone: { x: 0.68, y: 0.66, scale: 1 },
   heal: { x: 0.82, y: 0.58, scale: 1 },
   weapon1: { x: 0.74, y: 0.42, scale: 1 },
   weapon2: { x: 0.83, y: 0.32, scale: 1 },
@@ -158,6 +164,7 @@ const PREVIEW_INPUT: GameInput = {
   interact: false,
   interactHeld: false,
   crouch: false,
+  prone: false,
   heal: false,
   weapon1: false,
   weapon2: false,
@@ -181,6 +188,7 @@ function HudControls({
   inVehicle,
   nearDoor,
   crouching,
+  prone,
   nearHostage,
   rescuing,
   rescueProgress,
@@ -435,23 +443,25 @@ function HudControls({
         {...bindControl('fire', hold('fire'))}
         style={positionStyle('fire')}
         className={cn(
-          'pointer-events-auto absolute flex size-24 items-center justify-center rounded-full border-4 border-white/50 bg-red-500/70 font-display text-sm text-white shadow-xl active:scale-95 active:bg-red-600/90',
+          'pointer-events-auto absolute flex size-24 items-center justify-center rounded-full border-2 border-white/60 bg-black/55 text-white shadow-xl backdrop-blur-sm active:scale-95 active:bg-red-500/70',
           editing && 'ring-2 ring-amber-300',
         )}
         aria-label="Disparar"
       >
-        FUEGO
+        <HudIcon name="bullet" className="size-11" />
       </button>
       <button
         {...bindControl('aim', hold('aim', true))}
         style={positionStyle('aim')}
         className={cn(
-          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/50 text-[11px] font-bold text-white',
-          aimOn ? 'bg-sky-500/80' : 'bg-black/40',
+          'pointer-events-auto absolute flex size-14 flex-col items-center justify-center rounded-full border-2 border-white/60 text-white',
+          aimOn ? 'bg-sky-500/80' : 'bg-black/50',
           editing && 'ring-2 ring-amber-300',
         )}
+        aria-label="Mira 2X"
       >
-        MIRA
+        <HudIcon name="scope" className="size-6" />
+        <span className="text-[8px] font-black leading-none">2X</span>
       </button>
       <button
         {...bindControl(
@@ -460,11 +470,12 @@ function HudControls({
         )}
         style={positionStyle('jump')}
         className={cn(
-          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/50 bg-black/40 text-[11px] font-bold text-white active:bg-white/30',
+          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/60 bg-black/50 text-white active:bg-white/30',
           editing && 'ring-2 ring-amber-300',
         )}
+        aria-label="Saltar"
       >
-        SALTO
+        <HudIcon name="jump" className="size-6" />
       </button>
       <button
         {...bindControl(
@@ -473,12 +484,28 @@ function HudControls({
         )}
         style={positionStyle('crouch')}
         className={cn(
-          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/50 text-[10px] font-bold leading-tight text-white active:bg-white/30',
-          crouching ? 'bg-amber-500/80' : 'bg-black/40',
+          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/60 text-white active:bg-white/30',
+          crouching ? 'bg-amber-500/80' : 'bg-black/50',
           editing && 'ring-2 ring-amber-300',
         )}
+        aria-label="Agacharse"
       >
-        AGACHAR
+        <HudIcon name="crouch" className="size-6" />
+      </button>
+      <button
+        {...bindControl(
+          'prone',
+          tap(() => (input.prone = true)),
+        )}
+        style={positionStyle('prone')}
+        className={cn(
+          'pointer-events-auto absolute flex size-14 items-center justify-center rounded-full border-2 border-white/60 text-white active:bg-white/30',
+          prone ? 'bg-amber-500/80' : 'bg-black/50',
+          editing && 'ring-2 ring-amber-300',
+        )}
+        aria-label="Echarse"
+      >
+        <HudIcon name="prone" className="size-6" />
       </button>
       <button
         {...bindControl(
@@ -517,7 +544,10 @@ function HudControls({
             editing && 'ring-2 ring-amber-300',
           )}
         >
-          {index + 1}
+          <HudIcon name={weaponIcon(weapons[index])} className="h-6 w-9" />
+          <span className="absolute -bottom-1 right-0 rounded bg-black/80 px-1 text-[9px] leading-tight">
+            {index + 1}
+          </span>
         </button>
       ))}
 
@@ -657,6 +687,7 @@ export function HudEditor({ onClose }: { onClose: () => void }) {
         inVehicle={false}
         nearDoor={false}
         crouching={false}
+        prone={false}
         nearHostage={false}
         rescuing={false}
         rescueProgress={0}
@@ -707,6 +738,7 @@ export function useKeyboardMouse(
         e.code === 'KeyC'
       )
         input.crouch = true
+      if (e.code === 'KeyZ') input.prone = true
       if (e.code === 'KeyH' || e.code === 'Digit4') input.heal = true
       if (e.code === 'Digit1') input.weapon1 = true
       if (e.code === 'Digit2') input.weapon2 = true

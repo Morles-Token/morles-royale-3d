@@ -19,6 +19,17 @@ import { Humanoid } from './humanoid'
 import { CHARACTERS, heroSkin, ISLANDS, MEDKIT, WEAPONS } from './fixtures'
 import { MODEL_URLS, swapWithModel } from './models'
 import {
+  botAccuracy,
+  damageAfterObstacleCheck,
+  isBlockedByObstacle,
+  isWithinWeaponRange,
+  shouldUseAimAssist,
+  projectileDamage,
+  spreadOffset,
+} from './combat-diagnostics'
+import type { CombatDiagnostic, ShotDiagnostic } from './combat-diagnostics'
+import { suburbanCollisionLayout } from './building-colliders'
+import {
   cabinSurface,
   foliageSurface,
   groundSurface,
@@ -41,6 +52,7 @@ export type GameInput = {
   interact: boolean
   interactHeld: boolean
   crouch: boolean
+  prone: boolean
   heal: boolean
   weapon1: boolean
   weapon2: boolean
@@ -66,6 +78,7 @@ export type HudState = {
   /** True when a closed door is within reach (E opens it, shots break it). */
   nearDoor: boolean
   crouching: boolean
+  prone: boolean
   hostageDist: number
   hostageAngle: number
   nearHostage: boolean
@@ -83,7 +96,23 @@ export type HudState = {
 
 export type GameOptions = {
   characterId: string
-  cosmetics?: { shirt?: number; gun?: number; vehicle?: number }
+  cosmetics?: {
+    shirt?: number
+    gun?: number
+    vehicle?: number
+    weaponSkins?: Partial<Record<string, string>>
+  }
+  training?: {
+    mode: 'weapons' | 'bots'
+    weaponId: string
+    targetHp: number
+    distance: number
+    obstacle: 'none' | 'wall' | 'door'
+    botWeaponId: string
+  }
+  /** Emit the shared once-per-second FPS diagnostic without enabling training. */
+  debugFps?: boolean
+  onDiagnostic?: (event: CombatDiagnostic) => void
   onHud: (h: HudState) => void
   onEvent?: (e: {
     type:
@@ -164,6 +193,10 @@ type Bot = {
   hp: number
   island: IslandDef
   target: THREE.Vector3
+  lastSeen: THREE.Vector3
+  searchT: number
+  sightT: number
+  canSeePlayer: boolean
   cooldown: number
   alive: boolean
   deadTime: number
@@ -425,6 +458,12 @@ export class Game {
   private opts: GameOptions
   private disposed = false
   private mobile: boolean
+  private trainingFpsTime = 0
+  private trainingFrames = 0
+  private trainingTarget: { mesh: THREE.Mesh; hp: number; maxHp: number } | null = null
+  private debugFrameMs: number[] = []
+  private debugWindowMs = 0
+  private debugVisionRaycasts = 0
 
   input: GameInput = {
     moveX: 0,
@@ -436,6 +475,7 @@ export class Game {
     interact: false,
     interactHeld: false,
     crouch: false,
+    prone: false,
     heal: false,
     weapon1: false,
     weapon2: false,
@@ -464,9 +504,13 @@ export class Game {
   private over: HudState['over'] = null
   private character: CharacterDef
   private crouching = false
+  private prone = false
   private rescueTimer = 0
 
   private buildings: Building[] = []
+  /** Trunk and rock-base footprints for decorative GLB props. */
+  private propColliders: Collider[] = []
+  private trainingColliders: Collider[] = []
   private cityModelsPromise: Promise<THREE.Group[] | null> | null = null
   private industrialModelsPromise: Promise<THREE.Group[] | null> | null = null
   private industrialPropsPromise: Promise<THREE.Group[] | null> | null = null
@@ -546,6 +590,7 @@ export class Game {
       antialias: !this.mobile,
       powerPreference: 'high-performance',
     })
+    if (opts.debugFps) this.renderer.info.autoReset = false
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio, this.mobile ? 1.25 : 1.75),
     )
@@ -600,7 +645,18 @@ export class Game {
     sc.far = 200
     this.sun.shadow.bias = -0.0005
     this.scene.add(this.sun, this.sun.target)
-    void this.loadEnvironment()
+    if (!opts.training) void this.loadEnvironment()
+
+    if (opts.training) {
+      const weapon = WEAPONS.find((item) => item.id === opts.training?.weaponId)
+      if (weapon) {
+        this.weapons = [weapon, null]
+        this.ammoBySlot = [weapon.mag, 0]
+      }
+      this.pos.set(0, 0, 0)
+      this.yaw = 0
+      this.pitch = 0
+    }
 
     this.character =
       CHARACTERS.find((c) => c.id === opts.characterId) ?? CHARACTERS[0]
@@ -613,6 +669,7 @@ export class Game {
       heroSkin(this.character.id),
     )
     this.player.setGunProfile(this.weapon.id)
+    this.player.setWeaponSkin(opts.cosmetics?.weaponSkins?.[this.weapon.id] ?? 'morles-void')
     this.scene.add(this.player.root)
 
     // HDR colours (> 1) make emissive effects pick up bloom.
@@ -642,15 +699,82 @@ export class Game {
     this.snow.visible = false
     this.scene.add(this.snow)
 
-    this.buildWorld()
-    this.flushInstances()
-    this.addBirds()
+    if (opts.training) this.buildTrainingWorld(opts.training)
+    else {
+      this.buildWorld()
+      this.flushInstances()
+      this.addBirds()
+    }
     this.resize()
     window.addEventListener('resize', this.resize)
     this.loop()
   }
 
   // ---------- helpers ----------
+  private buildTrainingWorld(training: NonNullable<GameOptions['training']>) {
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 240),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 }),
+    )
+    floor.rotation.x = -Math.PI / 2
+    floor.receiveShadow = true
+    this.scene.add(floor)
+    this.scene.background = new THREE.Color(0x111827)
+    this.scene.fog = new THREE.Fog(0x111827, 100, 240)
+    this.hemi.color.set(0xdbeafe)
+    this.sun.position.set(-20, 35, -10)
+    this.sun.target.position.set(0, 0, 20)
+
+    const distance = THREE.MathUtils.clamp(training.distance, 5, 100)
+    if (training.obstacle !== 'none') {
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(8, 4, 0.7),
+        new THREE.MeshStandardMaterial({
+          color: training.obstacle === 'door' ? 0x8b5a2b : 0x64748b,
+          roughness: 0.85,
+        }),
+      )
+      wall.position.set(0, 2, distance * 0.5)
+      wall.castShadow = true
+      wall.receiveShadow = true
+      wall.userData.trainingObstacle = training.obstacle
+      this.scene.add(wall)
+      this.solidTargets.push(wall)
+      this.trainingColliders.push({
+        minX: -4,
+        maxX: 4,
+        minZ: distance * 0.5 - 0.35,
+        maxZ: distance * 0.5 + 0.35,
+        height: 4,
+      })
+    }
+
+    if (training.mode === 'bots') {
+      const botWeapon = WEAPONS.find((item) => item.id === training.botWeaponId) ?? WEAPONS[0]
+      this.addBot(0, distance, ISLANDS[0], CHARACTERS[1], botWeapon)
+      this.bots[0].cooldown = 0.2
+      return
+    }
+
+    const target = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 2, 0.7),
+      new THREE.MeshStandardMaterial({
+        color: 0x22c55e,
+        emissive: 0x052e16,
+        roughness: 0.55,
+      }),
+    )
+    target.position.set(0, 1, distance)
+    target.castShadow = true
+    target.userData.trainingTarget = true
+    this.scene.add(target)
+    this.trainingTarget = {
+      mesh: target,
+      hp: Math.max(1, training.targetHp),
+      maxHp: Math.max(1, training.targetHp),
+    }
+  }
+
   private mat(color: number) {
     let m = this.matCache.get(color)
     if (!m) {
@@ -709,6 +833,27 @@ export class Game {
           return true
       }
     }
+    for (const c of this.propColliders) {
+      if (
+        y <= c.height &&
+        x + r > c.minX &&
+        x - r < c.maxX &&
+        z + r > c.minZ &&
+        z - r < c.maxZ
+      )
+        return true
+    }
+    if (this.opts.training)
+      for (const c of this.trainingColliders) {
+        if (
+          y <= c.height &&
+          x + r > c.minX &&
+          x - r < c.maxX &&
+          z + r > c.minZ &&
+          z - r < c.maxZ
+        )
+          return true
+      }
     return false
   }
 
@@ -724,6 +869,9 @@ export class Game {
     this.reloadT = 0
     this.player.setGunProfile(this.weapon.id)
     if (!this.opts.cosmetics?.gun) this.player.setGunColor(this.weapon.color)
+    this.player.setWeaponSkin(
+      this.opts.cosmetics?.weaponSkins?.[this.weapon.id] ?? 'morles-void',
+    )
   }
 
   private playSound(
@@ -1132,7 +1280,7 @@ export class Game {
           z,
           isl,
           opponents[i % opponents.length],
-          WEAPONS[Math.floor(r() * 3)],
+          WEAPONS[Math.floor(r() * WEAPONS.length)],
         ),
       )
   }
@@ -1537,7 +1685,7 @@ export class Game {
     const size = box.getSize(new THREE.Vector3())
     const scale = size.y > 0 ? height / size.y : 1
     model.scale.setScalar(scale)
-    model.rotation.y = Math.random() * Math.PI * 2
+    model.rotation.y = b.doors.length ? 0 : Math.random() * Math.PI * 2
     const box2 = new THREE.Box3().setFromObject(model)
     model.position.y -= box2.min.y
     model.position.x -= (box2.min.x + box2.max.x) / 2
@@ -1652,7 +1800,9 @@ export class Game {
     const size = box.getSize(new THREE.Vector3())
     const scale = size.y > 0 ? height / size.y : 1
     model.scale.setScalar(scale)
-    model.rotation.y = Math.random() * Math.PI * 2
+    // Collision layout and door hinge use the GLB's +Z facade.
+    // Keep houses with doors aligned so the visible entrance stays walkable.
+    model.rotation.y = b.doors.length > 0 ? 0 : Math.random() * Math.PI * 2
     const box2 = new THREE.Box3().setFromObject(model)
     model.position.y -= box2.min.y
     model.position.x -= (box2.min.x + box2.max.x) / 2
@@ -1690,15 +1840,52 @@ export class Game {
     b.h = wb.max.y - wb.min.y
     b.group.position.x = (wb.min.x + wb.max.x) / 2
     b.group.position.z = (wb.min.z + wb.max.z) / 2
-    b.colliders = [
-      {
-        minX: wb.min.x,
-        maxX: wb.max.x,
-        minZ: wb.min.z,
-        maxZ: wb.max.z,
-        height: wb.max.y,
-      },
-    ]
+    if (b.doors.length > 0) {
+      const door = b.doors[0]
+      const layout = suburbanCollisionLayout(
+        b.group.position.x,
+        b.group.position.z,
+        b.w,
+        b.d,
+        b.h,
+      )
+      b.colliders = [...layout.walls, door.collider]
+      Object.assign(door.collider, layout.door)
+      door.hinge.position.set(layout.hingeX, 0, layout.hingeZ)
+    } else {
+      b.colliders = [
+        {
+          minX: wb.min.x,
+          maxX: wb.max.x,
+          minZ: wb.min.z,
+          maxZ: wb.max.z,
+          height: wb.max.y,
+        },
+      ]
+    }
+  }
+
+  /** Register only tree trunks and rock bases; leaves stay non-solid. */
+  private registerPropCollider(
+    name: string,
+    x: number,
+    z: number,
+    targetHeight: number,
+  ) {
+    const isTree = name.includes('tree')
+    const isRock =
+      name.includes('rock') || name.includes('stone') || name.includes('boulder')
+    if (!isTree && !isRock) return
+    const radius = isTree
+      ? Math.max(0.38, targetHeight * 0.055)
+      : Math.max(0.45, targetHeight * 0.28)
+    this.propColliders.push({
+      minX: x - radius,
+      maxX: x + radius,
+      minZ: z - radius,
+      maxZ: z + radius,
+      height: isTree ? targetHeight * 0.62 : targetHeight,
+    })
   }
 
   /** Industrial factory/warehouse for Dunas Rojas: colliders first, then the
@@ -1856,6 +2043,7 @@ export class Game {
           z - (box.min.z + box.max.z) / 2,
         )
         this.scene.add(clone)
+        this.registerPropCollider(model.name, x, z, target)
       }
       for (let i = 0; i < 44; i++) {
         const p = this.freeSpot(isl, r, 1.2, 4)
@@ -1912,6 +2100,30 @@ export class Game {
   ) {
     const group = new THREE.Group()
     group.position.set(x, 0, z)
+    const layout = suburbanCollisionLayout(x, z, w, d, height)
+    const doorPanel = this.boxMesh(
+      layout.doorWidth - 0.1,
+      layout.doorHeight * 0.94,
+      0.1,
+      this.mat(0x18232b),
+    )
+    const hinge = new THREE.Group()
+    hinge.position.set(layout.hingeX, 0, layout.hingeZ)
+    doorPanel.position.set(
+      (layout.doorWidth - 0.1) / 2,
+      (layout.doorHeight * 0.94) / 2,
+      0,
+    )
+    hinge.add(doorPanel)
+    group.add(hinge)
+    const door: Door = {
+      hinge,
+      panel: doorPanel,
+      collider: layout.door,
+      hp: 50,
+      open: false,
+      swing: 0,
+    }
     const b: Building = {
       group,
       hp: 220,
@@ -1922,19 +2134,14 @@ export class Game {
       w,
       d,
       h: height,
-      meshes: [],
-      colliders: [
-        {
-          minX: x - w / 2,
-          maxX: x + w / 2,
-          minZ: z - d / 2,
-          maxZ: z + d / 2,
-          height,
-        },
-      ],
-      doors: [],
+      meshes: [doorPanel],
+      colliders: [...layout.walls, door.collider],
+      doors: [door],
       light: new THREE.PointLight(0x000000, 0, 1, 2),
     }
+    doorPanel.userData.building = b
+    doorPanel.userData.door = door
+    this.solidTargets.push(doorPanel)
     this.buildings.push(b)
     this.scene.add(group)
     void this.loadSuburbanModels().then((models) => {
@@ -2009,6 +2216,7 @@ export class Game {
           p[1] - (box.min.z + box.max.z) / 2,
         )
         this.scene.add(clone)
+        this.registerPropCollider(model.name, p[0], p[1], target)
       }
     })
   }
@@ -2391,6 +2599,10 @@ export class Game {
       hp: 100,
       island,
       target: new THREE.Vector3(x, 0, z),
+      lastSeen: new THREE.Vector3(x, 0, z),
+      searchT: 0,
+      sightT: Math.random() * 0.15,
+      canSeePlayer: false,
       cooldown: 1 + Math.random() * 2,
       alive: true,
       deadTime: 0,
@@ -2482,9 +2694,98 @@ export class Game {
     if (this.disposed) return
     this.raf = requestAnimationFrame(this.loop)
     this.timer.update()
-    const dt = Math.min(0.05, this.timer.getDelta())
+    const frameDelta = this.timer.getDelta()
+    const dt = Math.min(0.05, frameDelta)
+    if (this.opts.training) this.updateTrainingFps(dt)
     this.update(dt)
+    if (this.opts.debugFps) this.renderer.info.reset()
     this.composer.render(dt)
+    if (this.opts.debugFps) this.updateDebugDiagnostics(frameDelta * 1000)
+  }
+
+  private updateTrainingFps(dt: number) {
+    this.trainingFpsTime += dt
+    this.trainingFrames++
+    if (this.trainingFpsTime < 1) return
+    this.opts.onDiagnostic?.({
+      type: 'fps',
+      data: { fps: Math.round(this.trainingFrames / this.trainingFpsTime) },
+    })
+    this.trainingFpsTime = 0
+    this.trainingFrames = 0
+  }
+
+  private updateDebugDiagnostics(frameMs: number) {
+    this.debugFrameMs.push(frameMs)
+    this.debugWindowMs += frameMs
+    if (this.debugWindowMs < 5000) return
+
+    const sortedFrameMs = [...this.debugFrameMs].sort((a, b) => a - b)
+    const frameMsMean =
+      this.debugWindowMs / Math.max(1, this.debugFrameMs.length)
+    const frameMsP95 = sortedFrameMs[
+      Math.min(sortedFrameMs.length - 1, Math.ceil(sortedFrameMs.length * 0.95) - 1)
+    ] ?? 0
+
+    this.opts.onDiagnostic?.({
+      type: 'fps',
+      data: {
+        fps: Math.round((this.debugFrameMs.length * 1000) / this.debugWindowMs),
+        frameMsMean: Number(frameMsMean.toFixed(1)),
+        frameMsP95: Number(frameMsP95.toFixed(1)),
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        textureCount: this.renderer.info.memory.textures,
+        textureMemoryMiB: Number(
+          (this.approximateVisibleTextureBytes() / 1024 / 1024).toFixed(1),
+        ),
+        activeBots: this.bots.filter((bot) => bot.alive).length,
+        visionRaycasts: this.debugVisionRaycasts,
+      },
+    })
+
+    this.debugFrameMs = []
+    this.debugWindowMs = 0
+    this.debugVisionRaycasts = 0
+  }
+
+  private approximateVisibleTextureBytes() {
+    const textures = new Set<THREE.Texture>()
+    const collectMaterialTextures = (material: THREE.Material) => {
+      for (const value of Object.values(material))
+        if (value instanceof THREE.Texture) textures.add(value)
+    }
+
+    this.scene.traverse((object) => {
+      const material = (object as THREE.Mesh).material
+      if (Array.isArray(material)) material.forEach(collectMaterialTextures)
+      else if (material) collectMaterialTextures(material)
+    })
+    if (this.scene.background instanceof THREE.Texture)
+      textures.add(this.scene.background)
+    if (this.scene.environment) textures.add(this.scene.environment)
+
+    let bytes = 0
+    for (const texture of textures) {
+      const images = Array.isArray(texture.image)
+        ? texture.image
+        : texture.image
+          ? [texture.image]
+          : []
+      const bytesPerPixel =
+        texture.type === THREE.FloatType
+          ? 16
+          : texture.type === THREE.HalfFloatType
+            ? 8
+            : 4
+      const mipFactor = texture.generateMipmaps ? 4 / 3 : 1
+      for (const image of images) {
+        const width = image?.width ?? image?.videoWidth ?? 0
+        const height = image?.height ?? image?.videoHeight ?? 0
+        bytes += width * height * bytesPerPixel * mipFactor
+      }
+    }
+    return bytes
   }
 
   private update(dt: number) {
@@ -2492,9 +2793,18 @@ export class Game {
     if (inp.weapon1) this.switchWeapon(0)
     if (inp.weapon2) this.switchWeapon(1)
     inp.weapon1 = inp.weapon2 = false
+    if (inp.prone) {
+      inp.prone = false
+      this.prone = !this.prone
+      if (this.prone) {
+        this.crouching = false
+        this.player.crouching = false
+      }
+    }
     if (inp.crouch) {
       inp.crouch = false
       this.crouching = !this.crouching
+      if (this.crouching) this.prone = false
       this.player.crouching = this.crouching
     }
     if (this.ambienceTimer <= 0) {
@@ -2563,7 +2873,7 @@ export class Game {
       this.character.speed *
       mag *
       (this.healT > 0 ? 0.5 : 1) *
-      (this.crouching ? 0.5 : 1)
+      (this.prone ? 0.35 : this.crouching ? 0.5 : 1)
     if (mag > 0.05) {
       move.normalize()
       const nx = this.pos.x + move.x * speed * dt
@@ -2579,7 +2889,7 @@ export class Game {
       )
         this.pos.z = nz
     }
-    if (inp.jump && this.grounded) {
+    if (inp.jump && this.grounded && !this.prone) {
       this.vy = 8
       this.grounded = false
     }
@@ -2609,7 +2919,13 @@ export class Game {
     )
     this.player.root.position.copy(this.pos)
     this.player.aiming = inp.aim || inp.fire
-    this.player.state = mag > 0.05 ? (running ? 'run' : 'walk') : 'idle'
+    this.player.state = this.prone
+      ? 'prone'
+      : mag > 0.05
+        ? running
+          ? 'run'
+          : 'walk'
+        : 'idle'
     this.player.update(dt, mag)
     if (mag > 0.05) {
       this.stepTimer -= dt
@@ -2639,6 +2955,9 @@ export class Game {
         this.reloadT = 0
         this.player.setGunProfile(p.weapon.id)
         if (!this.opts.cosmetics?.gun) this.player.setGunColor(p.weapon.color)
+        this.player.setWeaponSkin(
+          this.opts.cosmetics?.weaponSkins?.[p.weapon.id] ?? 'morles-void',
+        )
         this.playSound('pickup')
         this.opts.onEvent?.({
           type: 'pickup',
@@ -2958,6 +3277,7 @@ export class Game {
     this.flash.userData.t = 0.05
 
     const pellets = this.weapon.id === 'shotgun' ? 6 : 1
+    const weapon = this.weapon
     const camDir = this.camera.getWorldDirection(new THREE.Vector3())
     const origin = muzzle.clone()
     const spread =
@@ -2965,28 +3285,47 @@ export class Game {
       (this.input.aim ? 0.4 : 1) *
       (this.player.state === 'run' ? 2 : 1)
     const targets: THREE.Object3D[] = [...this.solidTargets]
+    if (this.trainingTarget) targets.push(this.trainingTarget.mesh)
     this.bots.forEach((b) => b.alive && targets.push(b.hitbox))
     // When aim assist locks on, the bullet flies straight to the bot's chest
     // instead of following where the cannon visually points.
-    const assist = this.aimAssistTarget()
+    const assist = shouldUseAimAssist(this.input.aim)
+      ? this.aimAssistTarget()
+      : null
+    const damagePerPellet = projectileDamage(this.weapon.damage, pellets)
+    const diagnostic: ShotDiagnostic | null = this.opts.training
+      ? {
+          weapon: this.weapon.id,
+          aimed: this.input.aim,
+          distance: 0,
+          damage: 0,
+          pelletCount: pellets,
+          hits: 0,
+          fireRate: weapon.fireRate,
+          spread: weapon.spread,
+          recoil: weapon.recoil,
+          range: weapon.range,
+          impacts: [],
+        }
+      : null
 
     for (let p = 0; p < pellets; p++) {
-      const dir = assist
+      const shotDir = assist
         ? assist.h.root.position
             .clone()
             .add(new THREE.Vector3(0, 1.15, 0))
             .sub(origin)
             .normalize()
-        : camDir
-            .clone()
-            .add(
-              new THREE.Vector3(
-                (Math.random() - 0.5) * spread,
-                (Math.random() - 0.5) * spread,
-                (Math.random() - 0.5) * spread,
-              ),
-            )
-            .normalize()
+        : camDir.clone()
+      const dir = shotDir
+        .add(
+          new THREE.Vector3(
+            spreadOffset(Math.random(), spread),
+            spreadOffset(Math.random(), spread),
+            spreadOffset(Math.random(), spread),
+          ),
+        )
+        .normalize()
       this.raycaster.set(origin, dir)
       this.raycaster.far = this.weapon.range
       const hit = this.raycaster.intersectObjects(targets, false)[0]
@@ -2994,27 +3333,90 @@ export class Game {
         ? hit.point
         : origin.clone().addScaledVector(dir, this.weapon.range)
       this.addTracer(muzzle, end, 0xffe066)
+      const hitDistance = hit ? hit.distance : this.weapon.range
+      let targetType = 'miss'
+      if (diagnostic) {
+        diagnostic.impacts.push({
+          x: end.x,
+          y: end.y,
+          z: end.z,
+          distance: Number(hitDistance.toFixed(2)),
+          damage: 0,
+          target: targetType,
+        })
+      }
       if (!hit) continue
       this.playSound('hit')
+      let impactDamage = 0
       const bot = hit.object.userData.bot as Bot | undefined
       const door = hit.object.userData.door as Door | undefined
       const building = hit.object.userData.building as Building | undefined
       if (bot) {
         const headshot = hit.point.y - bot.h.root.position.y > 1.5
-        this.damageBot(bot, this.weapon.damage * (headshot ? 1.8 : 1), this.pos)
+        const damage = damagePerPellet * (headshot ? 1.8 : 1)
+        impactDamage = damage
+        this.damageBot(
+          bot,
+          damage,
+          this.pos,
+        )
+        targetType = 'bot'
         this.spawnSparks(hit.point, 0xff3030, 6)
         this.opts.onEvent?.({
           type: 'hit',
           text: headshot ? 'headshot' : undefined,
         })
       } else if (door && building) {
+        targetType = 'door'
+        impactDamage = damagePerPellet
         this.spawnSparks(hit.point, 0x8b5a2b, 5)
-        door.hp -= this.weapon.damage
+        door.hp -= damagePerPellet
         if (door.hp <= 0) this.openDoor(building, door)
       } else if (building) {
+        targetType = 'building'
+        impactDamage = damagePerPellet
         this.spawnSparks(hit.point, 0xcccccc, 4)
-        this.damageBuilding(building, this.weapon.damage)
+        this.damageBuilding(building, damagePerPellet)
+      } else if (hit.object.userData.trainingObstacle) {
+        targetType = String(hit.object.userData.trainingObstacle)
+      } else if (hit.object.userData.trainingTarget && this.trainingTarget) {
+        targetType = 'target'
+        this.trainingTarget.hp = Math.max(
+          0,
+          this.trainingTarget.hp - damagePerPellet,
+        )
+        impactDamage = damagePerPellet
+        const ratio = this.trainingTarget.hp / this.trainingTarget.maxHp
+        ;(this.trainingTarget.mesh.material as THREE.MeshStandardMaterial).color.setHSL(
+          ratio * 0.32,
+          0.8,
+          0.48,
+        )
+        this.spawnSparks(hit.point, 0x4ade80, 6)
       }
+      if (diagnostic) {
+        diagnostic.hits++
+        diagnostic.damage += impactDamage
+        const impact = diagnostic.impacts[diagnostic.impacts.length - 1]
+        if (impact) {
+          impact.damage = impactDamage
+          impact.target = targetType
+        }
+      }
+    }
+    if (diagnostic) {
+      const hitDistances = diagnostic.impacts
+        .filter((impact) => impact.target !== 'miss')
+        .map((impact) => impact.distance)
+      diagnostic.distance = Number(
+        (hitDistances.length
+          ? hitDistances.reduce((total, value) => total + value, 0) /
+            hitDistances.length
+          : this.weapon.range
+        ).toFixed(2),
+      )
+      if (this.trainingTarget) diagnostic.targetHp = this.trainingTarget.hp
+      this.opts.onDiagnostic?.({ type: 'shot', data: diagnostic })
     }
   }
 
@@ -3103,11 +3505,46 @@ export class Game {
       const toPlayer = playerPos.clone().sub(root.position)
       toPlayer.y = 0
       const dist = toPlayer.length()
-      const engaged = !this.over && dist < 38
+      b.sightT -= dt
+      if (dist >= 38 || dist < 0.1) b.canSeePlayer = false
+      else if (b.sightT <= 0) {
+        b.sightT = 0.15 + Math.random() * 0.1
+        const eye = root.position.clone().add(new THREE.Vector3(0, 1.25, 0))
+        const aimPoint = playerPos.clone().add(new THREE.Vector3(0, 1.15, 0))
+        const sight = aimPoint.clone().sub(eye)
+        this.raycaster.set(eye, sight.clone().normalize())
+        this.raycaster.far = sight.length()
+        if (this.opts.debugFps) this.debugVisionRaycasts++
+        const blocked = this.raycaster.intersectObjects(
+          this.solidTargets,
+          false,
+        )[0]
+        b.canSeePlayer = !blocked || blocked.distance >= sight.length() - 0.6
+        if (this.opts.training)
+          this.opts.onDiagnostic?.({
+            type: 'bot',
+            data: {
+              weapon: b.weapon.id,
+              distance: Number(dist.toFixed(2)),
+              visible: b.canSeePlayer,
+              searching: !b.canSeePlayer && b.searchT > 0,
+              blocked: !b.canSeePlayer,
+              hitChance: Number(
+                botAccuracy(b.weapon.spread, dist, b.weapon.range).toFixed(3),
+              ),
+              hit: false,
+              damage: 0,
+            },
+          })
+      }
+      const seesPlayer = b.canSeePlayer
+      const engaged = !this.over && dist < 38 && seesPlayer
       let moveDir = new THREE.Vector3()
       let running = false
       if (engaged) {
-        const desired = 14
+        b.lastSeen.copy(playerPos)
+        b.searchT = 4
+        const desired = THREE.MathUtils.clamp(b.weapon.range * 0.35, 7, 20)
         if (dist > desired + 3) moveDir = toPlayer.clone().normalize()
         else if (dist < desired - 4)
           moveDir = toPlayer.clone().normalize().negate()
@@ -3125,15 +3562,22 @@ export class Game {
         )
         b.h.aiming = true
         b.cooldown -= dt
-        if (b.cooldown <= 0) {
+      if (b.cooldown <= 0 && isWithinWeaponRange(dist, b.weapon.range)) {
           b.cooldown = 1 / b.weapon.fireRate + 0.6 + Math.random() * 1.2
           this.botShoot(b, playerPos, dist)
         }
       } else {
         b.h.aiming = false
-        const toT = b.target.clone().sub(root.position)
+        b.searchT = Math.max(0, b.searchT - dt)
+        const searchTarget = !this.over && b.searchT > 0
+        const toT = (searchTarget ? b.lastSeen : b.target)
+          .clone()
+          .sub(root.position)
         toT.y = 0
-        if (toT.length() < 1.5) {
+        if (searchTarget && toT.length() < 2) {
+          b.searchT = 0
+          b.target.copy(root.position)
+        } else if (toT.length() < 1.5) {
           const hostage = this.hostage
           if (
             hostage &&
@@ -3184,13 +3628,13 @@ export class Game {
     b.h.recoil(b.weapon.recoil)
     const muzzle = b.h.muzzle.getWorldPosition(new THREE.Vector3())
     const hitChance =
-      THREE.MathUtils.clamp(0.55 - dist / 70, 0.08, 0.5) *
+      botAccuracy(b.weapon.spread, dist, b.weapon.range) *
       (this.vehicle ? 0.6 : 1) *
-      (this.crouching ? 0.35 : 1)
+      (this.prone ? 0.3 : this.crouching ? 0.35 : 1)
     let hit = Math.random() < hitChance
-    // Crouching presents a smaller target: bots aim over the head.
+    // Crouching/prone presents a smaller target: bots aim over the body.
     const aim = target.clone().add(
-      new THREE.Vector3(0, this.crouching ? 1.45 : 1.2, 0),
+      new THREE.Vector3(0, this.prone ? 0.5 : this.crouching ? 1.45 : 1.2, 0),
     )
     if (!hit)
       aim.add(
@@ -3208,15 +3652,36 @@ export class Game {
       this.solidTargets,
       false,
     )[0]
-    if (obstruction && obstruction.distance < shotDistance - 0.8) {
+    const blocked = isBlockedByObstacle(obstruction?.distance, shotDistance, 0.8)
+    const damage = damageAfterObstacleCheck(
+      Math.round(b.weapon.damage * 0.45),
+      obstruction?.distance,
+      shotDistance,
+      0.8,
+    )
+    if (blocked && obstruction) {
       aim.copy(obstruction.point)
       hit = false
       this.playSound('hit')
     }
+    if (this.opts.training)
+      this.opts.onDiagnostic?.({
+        type: 'bot',
+        data: {
+          weapon: b.weapon.id,
+          distance: Number(dist.toFixed(2)),
+          visible: b.canSeePlayer,
+          searching: !b.canSeePlayer && b.searchT > 0,
+          blocked,
+          hitChance: Number(hitChance.toFixed(3)),
+          hit,
+          damage: hit ? Math.round(b.weapon.damage * 0.45) : 0,
+        },
+      })
     this.addTracer(muzzle, aim, 0xff6b6b)
     if (!hit) return
     this.playSound('hit')
-    this.hp -= Math.round(b.weapon.damage * 0.45)
+    this.hp -= damage
     const local = this.player.root.worldToLocal(b.h.root.position.clone())
     this.player.hit(local.x > 0)
     this.opts.onEvent?.({ type: 'damage' })
@@ -3367,7 +3832,7 @@ export class Game {
     // Free Fire style: tight over-the-shoulder framing, closer still when aiming.
     const dist = this.vehicle ? 11.5 : aim ? 2.4 : 3.8
     const shoulder = this.vehicle ? 0 : aim ? 0.55 : 0.8
-    const height = this.vehicle ? 4.8 : this.crouching ? 1.4 : 1.9
+    const height = this.vehicle ? 4.8 : this.prone ? 1 : this.crouching ? 1.4 : 1.9
     const fov = aim ? (this.weapon.id === 'sniper' ? 30 : 50) : 68
     this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 10)
     this.camera.updateProjectionMatrix()
@@ -3422,6 +3887,7 @@ export class Game {
       inVehicle: !!this.vehicle,
       nearDoor: !this.vehicle && !!this.nearestClosedDoor(3),
       crouching: this.crouching,
+      prone: this.prone,
       hostageDist: hDist,
       hostageAngle: hAngle,
       nearHostage: hNear,
