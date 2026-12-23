@@ -6,13 +6,13 @@ import { ArrowLeft } from "../_libs/lucide-react3.mjs";
 import { ChevronLeft, ChevronRight, Navigation, Plus, RotateCw, Settings2, ShoppingCart, X } from "../_libs/lucide-react7.mjs";
 import { Crosshair } from "../_libs/lucide-react8.mjs";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "../_libs/@radix-ui/react-dialog+[...].mjs";
-import { cn } from "./router-CjO2cIXY.mjs";
-import { Compass, HudEditor, TopCounters, TouchControls, VitalsBar, WeaponPanel, unlockAudio, useKeyboardMouse } from "./controls-BF2tNl8V.mjs";
+import { cn } from "./router-C2-3Lz-y.mjs";
+import { Compass, HudEditor, TopCounters, TouchControls, VitalsBar, WeaponPanel, unlockAudio, useKeyboardMouse } from "./controls-CBj2rKA-.mjs";
 import { CHARACTERS, ISLANDS, WEAPONS } from "./fixtures-BUTWHiAe.mjs";
-import { isDebugFpsEnabled } from "./combat-diagnostics-CB5bb1AN.mjs";
-import { WalletButton } from "./wallet-button-DYu6Rcw-.mjs";
-import { Shop, WEAPON_SKINS, cosmeticsFor, equipWeaponSkin, selectCharacter, useInventory } from "./shop-DZMuWc_W.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/jugar-D7MVQZiE.js
+import { isDebugFpsEnabled } from "./combat-diagnostics-CR8qb5kN.mjs";
+import { WalletButton } from "./wallet-button-Dk1G_nET.mjs";
+import { Shop, WEAPON_SKINS, cosmeticsFor, equipWeaponSkin, selectCharacter, useInventory } from "./shop-CFCv8MQx.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/jugar-BwWOrUID.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 /** Small rotating 3D preview of a character, cycling idle → walk → run. */
@@ -398,7 +398,7 @@ function Match({ characterId, debugFps, onRestart, onLobby }) {
 	}, []);
 	(0, import_react.useEffect)(() => {
 		let disposed = false;
-		import("./engine-BjmhOiKq.mjs").then(({ Game }) => {
+		import("./engine-CU3Lu64-.mjs").then(({ Game }) => {
 			if (disposed || !mount.current) return;
 			const g = new Game(mount.current, {
 				characterId,

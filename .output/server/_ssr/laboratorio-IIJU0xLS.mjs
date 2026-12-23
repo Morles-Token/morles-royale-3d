@@ -5,10 +5,10 @@ import { require_jsx_runtime } from "../_libs/react2.mjs";
 import { Activity, Bot, Target } from "../_libs/lucide-react2.mjs";
 import { ArrowLeft } from "../_libs/lucide-react3.mjs";
 import { Crosshair } from "../_libs/lucide-react8.mjs";
-import { cn } from "./router-CjO2cIXY.mjs";
-import { useKeyboardMouse } from "./controls-BF2tNl8V.mjs";
+import { cn } from "./router-C2-3Lz-y.mjs";
+import { useKeyboardMouse } from "./controls-CBj2rKA-.mjs";
 import { WEAPONS } from "./fixtures-BUTWHiAe.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/laboratorio-Dueq6BXc.js
+// node_modules/.nitro/vite/services/ssr/assets/laboratorio-IIJU0xLS.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var defaults = {
@@ -31,7 +31,7 @@ function CombatLab() {
 	(0, import_react.useEffect)(() => {
 		let disposed = false;
 		let instance = null;
-		import("./engine-BjmhOiKq.mjs").then(({ Game: GameClass }) => {
+		import("./engine-CU3Lu64-.mjs").then(({ Game: GameClass }) => {
 			const host = document.getElementById("combat-lab-canvas");
 			if (disposed || !host) return;
 			instance = new GameClass(host, {

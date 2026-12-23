@@ -1,12 +1,9 @@
-// node_modules/.nitro/vite/services/ssr/assets/combat-diagnostics-CB5bb1AN.js
+// node_modules/.nitro/vite/services/ssr/assets/combat-diagnostics-CR8qb5kN.js
 function projectileDamage(totalDamage, projectileCount) {
 	return projectileCount > 0 ? totalDamage / projectileCount : 0;
 }
 function isDebugFpsEnabled(search) {
 	return new URLSearchParams(search).get("debug") === "1";
-}
-function shouldUseAimAssist(isAiming) {
-	return isAiming;
 }
 function spreadOffset(sample, spread) {
 	return (sample - .5) * spread;
@@ -24,4 +21,4 @@ function botAccuracy(spread, distance, range) {
 	if (range <= 0) return .08;
 	return Math.max(.08, Math.min(.65, .72 - spread * 3 - distance / range * .35));
 }
-export { botAccuracy, damageAfterObstacleCheck, isBlockedByObstacle, isDebugFpsEnabled, isWithinWeaponRange, projectileDamage, shouldUseAimAssist, spreadOffset };
+export { botAccuracy, damageAfterObstacleCheck, isBlockedByObstacle, isDebugFpsEnabled, isWithinWeaponRange, projectileDamage, spreadOffset };

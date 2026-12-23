@@ -1,10 +1,10 @@
-import { ambienceSound, engineStart, engineStop, engineUpdate, hitSound, pickupSound, reloadSound, shot, stepSound } from "./controls-BF2tNl8V.mjs";
+import { ambienceSound, engineStart, engineStop, engineUpdate, hitSound, pickupSound, reloadSound, shot, stepSound } from "./controls-CBj2rKA-.mjs";
 import { CHARACTERS, ISLANDS, MEDKIT, WEAPONS, heroSkin } from "./fixtures-BUTWHiAe.mjs";
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DodecahedronGeometry, Fog, Group, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OctahedronGeometry, PMREMGenerator, PerspectiveCamera, PlaneGeometry, PointLight, Points, PointsMaterial, Raycaster, RepeatWrapping, RingGeometry, SRGBColorSpace, Scene, Texture, Timer, TorusGeometry, Vector2, Vector3, WebGLRenderer } from "../_libs/three.mjs";
 import { Humanoid } from "./humanoid-mmNtjCEW.mjs";
-import { botAccuracy, damageAfterObstacleCheck, isBlockedByObstacle, isWithinWeaponRange, projectileDamage, shouldUseAimAssist, spreadOffset } from "./combat-diagnostics-CB5bb1AN.mjs";
+import { botAccuracy, damageAfterObstacleCheck, isBlockedByObstacle, isWithinWeaponRange, projectileDamage, spreadOffset } from "./combat-diagnostics-CR8qb5kN.mjs";
 import { EffectComposer, GTAOPass, OutputPass, RenderPass, UnrealBloomPass } from "../_libs/three3.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/engine-BjmhOiKq.js
+// node_modules/.nitro/vite/services/ssr/assets/engine-CU3Lu64-.js
 var MODEL_URLS = {};
 var cache = /* @__PURE__ */ new Map();
 async function loadGltf(url) {
@@ -265,13 +265,34 @@ function groundSurface(biome, base) {
 			c.fillRect(0, 0, 18, s);
 			return;
 		}
-		if (biome === "desert") for (let y = 0; y < s; y++) {
-			const v = 128 + Math.sin((y + Math.sin(y / 9) * 4) / 3.5) * 50;
-			c.fillStyle = `rgb(${v},${v},${v})`;
-			c.fillRect(0, y, s, 1);
+		if (biome === "desert") {
+			for (let y = 0; y < s; y++) {
+				const v = 128 + Math.sin((y + Math.sin(y / 9) * 4) / 3.5) * 50;
+				c.fillStyle = `rgb(${v},${v},${v})`;
+				c.fillRect(0, y, s, 1);
+			}
+			blotches(c, s, r, 40, "rgba(40,40,40,0.4)", 4, 16);
+			specks(c, s, r, 1400, ["#5a5a5a", "#a8a8a8"], 1, 3);
+		} else if (biome === "tropical") {
+			blotches(c, s, r, 30, "rgba(30,84,26,0.3)", 6, 22);
+			blotches(c, s, r, 20, "rgba(168,230,112,0.25)", 5, 18);
+			blotches(c, s, r, 10, "rgba(122,178,60,0.2)", 8, 26);
+			c.strokeStyle = "rgba(28,72,24,0.5)";
+			c.lineWidth = 1;
+			for (let i = 0; i < 340; i++) {
+				const x = r() * s;
+				const y = r() * s;
+				c.beginPath();
+				c.moveTo(x, y);
+				c.lineTo(x + (r() - .5) * 3, y - 2 - r() * 2);
+				c.stroke();
+			}
+			specks(c, s, r, 900, ["#2f5e24", "#7ab04c"], 1, 2);
+		} else {
+			blotches(c, s, r, 40, "rgba(255,255,255,0.35)", 4, 16);
+			blotches(c, s, r, 14, "rgba(150,180,205,0.18)", 6, 18);
+			specks(c, s, r, 1400, ["#dfe9f2", "#b8c8d8"], 1, 3);
 		}
-		blotches(c, s, r, 40, biome === "snow" ? "rgba(255,255,255,0.35)" : "rgba(40,40,40,0.4)", 4, 16);
-		specks(c, s, r, 1400, ["#5a5a5a", "#a8a8a8"], 1, 3);
 	};
 	const roughness = (c, s, r) => {
 		const base = {
@@ -1251,10 +1272,10 @@ var Game = class {
 	}
 	/** Gentle rolling hills so the map isn't completely flat. */
 	addHills(isl, r) {
-		const count = isl.id === "urban" ? 2 : 3;
+		const count = isl.id === "urban" ? 2 : isl.id === "tropical" ? 5 : 4;
 		for (let i = 0; i < count; i++) {
-			const hr = 12 + r() * 14;
-			const hh = 3 + r() * 4;
+			const hr = 16 + r() * 16;
+			const hh = 3.5 + r() * 5;
 			const p = this.freeSpot(isl, r, hr + 3, isl === ISLANDS[0] ? 30 : 12, isl === ISLANDS[0]);
 			if (!p) continue;
 			this.hills.push({
@@ -2734,7 +2755,7 @@ var Game = class {
 		const targets = [...this.solidTargets];
 		if (this.trainingTarget) targets.push(this.trainingTarget.mesh);
 		this.bots.forEach((b) => b.alive && targets.push(b.hitbox));
-		const assist = shouldUseAimAssist(this.input.aim) ? this.aimAssistTarget() : null;
+		const assist = this.aimAssistTarget(this.input.aim ? AIM_ASSIST_ANGLE : AIM_ASSIST_ANGLE * 2);
 		const damagePerPellet = projectileDamage(this.weapon.damage, pellets);
 		const diagnostic = this.opts.training ? {
 			weapon: this.weapon.id,
@@ -2750,7 +2771,9 @@ var Game = class {
 			impacts: []
 		} : null;
 		for (let p = 0; p < pellets; p++) {
-			const dir = (assist ? assist.h.root.position.clone().add(new Vector3(0, 1.15, 0)).sub(origin).normalize() : camDir.clone()).add(new Vector3(spreadOffset(Math.random(), spread), spreadOffset(Math.random(), spread), spreadOffset(Math.random(), spread))).normalize();
+			const shotDir = assist ? assist.h.root.position.clone().add(new Vector3(0, 1.15, 0)).sub(origin).normalize() : camDir.clone();
+			const effectiveSpread = assist ? spread * .15 : spread;
+			const dir = shotDir.add(new Vector3(spreadOffset(Math.random(), effectiveSpread), spreadOffset(Math.random(), effectiveSpread), spreadOffset(Math.random(), effectiveSpread))).normalize();
 			this.raycaster.set(origin, dir);
 			this.raycaster.far = this.weapon.range;
 			const hit = this.raycaster.intersectObjects(targets, false)[0];

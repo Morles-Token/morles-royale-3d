@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import type { GameInput } from '@/game/engine'
 import { unlockAudio } from '@/game/audio'
 import { cn } from '@/lib/utils'
@@ -35,8 +36,21 @@ export type ControlId =
   | 'weapon2'
   | 'interact'
 
-export type ControlLayout = { x: number; y: number; scale: number }
-export type HudLayout = Record<ControlId, ControlLayout>
+export type ControlLayout = {
+  x: number
+  y: number
+  scale: number
+  /** Hidden controls stay hidden unless the HUD editor is open. */
+  visible?: boolean
+}
+export type HudLayout = Record<ControlId, ControlLayout> & {
+  /** Global opacity of the touch buttons (0.3..1). */
+  opacity: number
+  /** Look sensitivity multiplier for the touch camera (0.4..2.5). */
+  sensitivity: number
+  /** Selected layout preset, or "PERSONALIZADO" after manual edits. */
+  preset: string
+}
 
 type ButtonHandlers = Pick<
   React.HTMLAttributes<HTMLButtonElement>,
@@ -83,6 +97,89 @@ const DEFAULT_LAYOUT: HudLayout = {
   weapon1: { x: 0.74, y: 0.42, scale: 1 },
   weapon2: { x: 0.83, y: 0.32, scale: 1 },
   interact: { x: 0.5, y: 0.62, scale: 1 },
+  opacity: 0.85,
+  sensitivity: 1,
+  preset: 'HUD 1',
+}
+
+// Quick layout presets, Free Fire style (positions only; the rest is kept).
+const LAYOUT_PRESETS: {
+  name: string
+  positions: Partial<Record<ControlId, ControlLayout>>
+}[] = [
+  {
+    name: 'HUD 1',
+    positions: {
+      joystick: { x: 0.12, y: 0.78, scale: 1 },
+      fire: { x: 0.91, y: 0.73, scale: 1 },
+      aim: { x: 0.9, y: 0.4, scale: 1 },
+      jump: { x: 0.72, y: 0.78, scale: 1 },
+      crouch: { x: 0.62, y: 0.78, scale: 1 },
+      prone: { x: 0.68, y: 0.66, scale: 1 },
+      heal: { x: 0.82, y: 0.58, scale: 1 },
+      weapon1: { x: 0.74, y: 0.42, scale: 1 },
+      weapon2: { x: 0.83, y: 0.32, scale: 1 },
+      interact: { x: 0.5, y: 0.62, scale: 1 },
+    },
+  },
+  {
+    name: 'HUD 2',
+    positions: {
+      joystick: { x: 0.14, y: 0.8, scale: 1.05 },
+      fire: { x: 0.88, y: 0.68, scale: 1.1 },
+      aim: { x: 0.88, y: 0.42, scale: 1 },
+      jump: { x: 0.72, y: 0.82, scale: 1 },
+      crouch: { x: 0.62, y: 0.82, scale: 1 },
+      prone: { x: 0.67, y: 0.7, scale: 1 },
+      heal: { x: 0.82, y: 0.56, scale: 1 },
+      weapon1: { x: 0.74, y: 0.44, scale: 1 },
+      weapon2: { x: 0.84, y: 0.3, scale: 1 },
+      interact: { x: 0.5, y: 0.6, scale: 1 },
+    },
+  },
+  {
+    name: 'HUD 3',
+    positions: {
+      joystick: { x: 0.1, y: 0.76, scale: 1.15 },
+      fire: { x: 0.86, y: 0.74, scale: 1.25 },
+      aim: { x: 0.85, y: 0.46, scale: 1.05 },
+      jump: { x: 0.7, y: 0.84, scale: 1 },
+      crouch: { x: 0.6, y: 0.84, scale: 1 },
+      prone: { x: 0.65, y: 0.72, scale: 1 },
+      heal: { x: 0.8, y: 0.56, scale: 1 },
+      weapon1: { x: 0.72, y: 0.46, scale: 1 },
+      weapon2: { x: 0.83, y: 0.32, scale: 1 },
+      interact: { x: 0.5, y: 0.58, scale: 1 },
+    },
+  },
+  {
+    name: 'HUD 4',
+    positions: {
+      joystick: { x: 0.86, y: 0.8, scale: 1 },
+      fire: { x: 0.12, y: 0.68, scale: 1.1 },
+      aim: { x: 0.16, y: 0.42, scale: 1 },
+      jump: { x: 0.28, y: 0.82, scale: 1 },
+      crouch: { x: 0.38, y: 0.82, scale: 1 },
+      prone: { x: 0.32, y: 0.7, scale: 1 },
+      heal: { x: 0.18, y: 0.56, scale: 1 },
+      weapon1: { x: 0.26, y: 0.44, scale: 1 },
+      weapon2: { x: 0.16, y: 0.3, scale: 1 },
+      interact: { x: 0.5, y: 0.62, scale: 1 },
+    },
+  },
+]
+
+const CONTROL_LABELS: Record<ControlId, string> = {
+  joystick: 'Mover',
+  fire: 'Fuego',
+  aim: 'Mira',
+  jump: 'Salto',
+  crouch: 'Agachar',
+  prone: 'Echarse',
+  heal: 'Botiquín',
+  weapon1: 'Arma 1',
+  weapon2: 'Arma 2',
+  interact: 'Acción',
 }
 
 const clamp = (v: number, min: number, max: number) =>
@@ -95,7 +192,7 @@ function loadLayout(): HudLayout {
     if (!raw) return DEFAULT_LAYOUT
     const parsed = JSON.parse(raw) as Partial<
       Record<ControlId, Partial<ControlLayout>>
-    >
+    > & { opacity?: number; sensitivity?: number; preset?: string }
     const next: HudLayout = { ...DEFAULT_LAYOUT }
     for (const id of CONTROL_IDS) {
       const saved = parsed?.[id]
@@ -106,9 +203,15 @@ function loadLayout(): HudLayout {
           x: clamp(sx, 0.03, 0.97),
           y: clamp(sy, 0.06, 0.95),
           scale: clamp(saved?.scale ?? 1, MIN_SCALE, MAX_SCALE),
+          visible: saved?.visible,
         }
       }
     }
+    if (typeof parsed.opacity === 'number')
+      next.opacity = clamp(parsed.opacity, 0.3, 1)
+    if (typeof parsed.sensitivity === 'number')
+      next.sensitivity = clamp(parsed.sensitivity, 0.4, 2.5)
+    if (typeof parsed.preset === 'string') next.preset = parsed.preset
     return next
   } catch {
     return DEFAULT_LAYOUT
@@ -151,7 +254,18 @@ export function useHudLayout() {
       // Storage can be blocked; the in-memory defaults still apply.
     }
   }
-  return { layout, update, save, reset }
+  const applyPreset = (name: string) => {
+    const preset = LAYOUT_PRESETS.find((p) => p.name === name)
+    if (!preset) return
+    setLayout((l) => ({ ...l, ...preset.positions, preset: name }) as HudLayout)
+  }
+  const toggleVisible = (id: ControlId) =>
+    setLayout((l) => ({
+      ...l,
+      preset: 'PERSONALIZADO',
+      [id]: { ...l[id], visible: l[id].visible === false },
+    }))
+  return { layout, update, save, reset, applyPreset, toggleVisible }
 }
 
 const PREVIEW_INPUT: GameInput = {
@@ -225,6 +339,8 @@ function HudControls({
     left: `${layout[id].x * 100}%`,
     top: `${layout[id].y * 100}%`,
     transform: `translate(-50%, -50%) scale(${layout[id].scale})`,
+    ...(layout[id].visible === false && !editing ? { display: 'none' as const } : {}),
+    ...(layout[id].visible === false && editing ? { opacity: 0.3 } : {}),
   })
 
   const onDown = (e: React.PointerEvent) => {
@@ -266,8 +382,8 @@ function HudControls({
     }
     const last = looks.current.get(e.pointerId)
     if (last) {
-      input.lookDX += (e.clientX - last.x) * 1.6
-      input.lookDY += (e.clientY - last.y) * 1.6
+      input.lookDX += (e.clientX - last.x) * 1.6 * layout.sensitivity
+      input.lookDY += (e.clientY - last.y) * 1.6 * layout.sensitivity
       looks.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     }
   }
@@ -296,7 +412,11 @@ function HudControls({
     const id = drag.current.id
     const x = clamp((e.clientX - rect.left) / rect.width, 0.03, 0.97)
     const y = clamp((e.clientY - rect.top) / rect.height, 0.06, 0.95)
-    update((current) => ({ ...current, [id]: { ...current[id], x, y } }))
+    update((current) => ({
+      ...current,
+      preset: 'PERSONALIZADO',
+      [id]: { ...current[id], x, y },
+    }))
   }
 
   const startResize = (id: ControlId, e: React.PointerEvent<HTMLElement>) => {
@@ -404,6 +524,7 @@ function HudControls({
     <div
       ref={root}
       className="absolute inset-0 z-10 touch-none"
+      style={{ opacity: layout.opacity }}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -649,7 +770,8 @@ export function TouchControls(props: Props) {
  * touch). Changes persist automatically in localStorage.
  */
 export function HudEditor({ onClose }: { onClose: () => void }) {
-  const { layout, update, save, reset } = useHudLayout()
+  const { layout, update, save, reset, applyPreset, toggleVisible } =
+    useHudLayout()
 
   return (
     <div className="fixed inset-0 z-[60] overflow-hidden bg-[radial-gradient(ellipse_at_center,#243b2b,#0b0f1a_75%)]">
@@ -679,6 +801,98 @@ export function HudEditor({ onClose }: { onClose: () => void }) {
           >
             LISTO
           </button>
+        </div>
+      </div>
+      <div className="pointer-events-auto absolute inset-x-3 top-20 z-30 flex flex-col gap-2 rounded-xl border border-white/10 bg-black/65 p-3 backdrop-blur-md sm:inset-x-auto sm:left-3 sm:w-96">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-white/55">
+            Diseño
+          </span>
+          {LAYOUT_PRESETS.map((p) => (
+            <button
+              key={p.name}
+              onClick={() => applyPreset(p.name)}
+              className={cn(
+                'rounded px-2 py-1 text-[11px] font-bold',
+                layout.preset === p.name
+                  ? 'bg-amber-400 text-black'
+                  : 'bg-white/10 text-white hover:bg-white/20',
+              )}
+            >
+              {p.name}
+            </button>
+          ))}
+          {layout.preset === 'PERSONALIZADO' && (
+            <span className="rounded bg-emerald-400/20 px-2 py-1 text-[11px] font-bold text-emerald-200">
+              PERSONALIZADO
+            </span>
+          )}
+        </div>
+        <label className="flex items-center gap-2 text-[11px] font-bold text-white/70">
+          Opacidad
+          <input
+            type="range"
+            min={30}
+            max={100}
+            value={Math.round(layout.opacity * 100)}
+            onChange={(e) =>
+              update((l) => ({
+                ...l,
+                preset: 'PERSONALIZADO',
+                opacity: Number(e.target.value) / 100,
+              }))
+            }
+            className="flex-1 accent-amber-300"
+          />
+          <span className="w-8 text-right">{Math.round(layout.opacity * 100)}%</span>
+        </label>
+        <label className="flex items-center gap-2 text-[11px] font-bold text-white/70">
+          Sensibilidad
+          <input
+            type="range"
+            min={40}
+            max={250}
+            value={Math.round(layout.sensitivity * 100)}
+            onChange={(e) =>
+              update((l) => ({
+                ...l,
+                preset: 'PERSONALIZADO',
+                sensitivity: Number(e.target.value) / 100,
+              }))
+            }
+            className="flex-1 accent-amber-300"
+          />
+          <span className="w-12 text-right">
+            {Math.round(layout.sensitivity * 100)}%
+          </span>
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-white/55">
+            Mostrar
+          </span>
+          {CONTROL_IDS.map((id) => {
+            const hidden = layout[id].visible === false
+            return (
+              <button
+                key={id}
+                onClick={() => toggleVisible(id)}
+                aria-label={`${hidden ? 'Mostrar' : 'Ocultar'} ${CONTROL_LABELS[id]}`}
+                className={cn(
+                  'flex items-center gap-1 rounded px-2 py-1 text-[11px] font-bold',
+                  hidden
+                    ? 'bg-white/5 text-white/40'
+                    : 'bg-white/10 text-white hover:bg-white/20',
+                )}
+              >
+                {hidden ? (
+                  <EyeOff className="size-3.5" />
+                ) : (
+                  <Eye className="size-3.5" />
+                )}
+                {CONTROL_LABELS[id]}
+              </button>
+            )
+          })}
         </div>
       </div>
       <HudControls

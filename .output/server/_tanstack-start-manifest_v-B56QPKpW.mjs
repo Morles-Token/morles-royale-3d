@@ -1,4 +1,4 @@
-// node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-CEs300WO.js
+// node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-B56QPKpW.js
 var tsrStartManifest = () => ({ routes: {
 	__root__: {
 		filePath: "C:/Users/User/morles-royale-expansion/src/routes/__root.tsx",
@@ -8,9 +8,9 @@ var tsrStartManifest = () => ({ routes: {
 			"/laboratorio",
 			"/tienda"
 		],
-		css: ["/assets/index-t6xILUR2.css"],
+		css: ["/assets/index-CB3R2ZJ4.css"],
 		preloads: [
-			"/assets/index-Ch8Rrt5N.js",
+			"/assets/index-J9TKBK1U.js",
 			"/assets/rolldown-runtime-XKyaHtl9.js",
 			"/assets/createLucideIcon-C6avOtuw.js",
 			"/assets/dist-BOXgH1CK.js",
@@ -20,7 +20,7 @@ var tsrStartManifest = () => ({ routes: {
 		scripts: [{ attrs: {
 			type: "module",
 			async: !0,
-			src: "/assets/index-Ch8Rrt5N.js"
+			src: "/assets/index-J9TKBK1U.js"
 		} }]
 	},
 	"/": {
@@ -38,28 +38,28 @@ var tsrStartManifest = () => ({ routes: {
 		filePath: "C:/Users/User/morles-royale-expansion/src/routes/jugar.tsx",
 		children: void 0,
 		preloads: [
-			"/assets/jugar-DzsvKcqB.js",
+			"/assets/jugar-CE6XJWi-.js",
 			"/assets/arrow-left-D0FLX8lt.js",
 			"/assets/wallet-button-CNUh7N5u.js",
 			"/assets/fixtures-Ddz7UF_s.js",
 			"/assets/shop-DEVRgfpb.js",
 			"/assets/crosshair-Cy7lhZJK.js",
-			"/assets/tslib.es6-BgElsgfY.js",
+			"/assets/controls-BRbhvSLz.js",
 			"/assets/audio-CCCWjwOq.js",
-			"/assets/combat-diagnostics-BB27II3d.js",
-			"/assets/controls-DTSFkkY2.js"
+			"/assets/tslib.es6-BgElsgfY.js",
+			"/assets/combat-diagnostics-FZ1AQhLZ.js"
 		]
 	},
 	"/laboratorio": {
 		filePath: "C:/Users/User/morles-royale-expansion/src/routes/laboratorio.tsx",
 		children: void 0,
 		preloads: [
-			"/assets/laboratorio-BYerSJFo.js",
+			"/assets/laboratorio-CD3aTGV2.js",
 			"/assets/arrow-left-D0FLX8lt.js",
 			"/assets/crosshair-Cy7lhZJK.js",
-			"/assets/fixtures-Ddz7UF_s.js",
-			"/assets/controls-DTSFkkY2.js",
-			"/assets/audio-CCCWjwOq.js"
+			"/assets/controls-BRbhvSLz.js",
+			"/assets/audio-CCCWjwOq.js",
+			"/assets/fixtures-Ddz7UF_s.js"
 		]
 	},
 	"/tienda": {

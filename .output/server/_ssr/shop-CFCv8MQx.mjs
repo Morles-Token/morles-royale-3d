@@ -5,10 +5,10 @@ import { Car, ExternalLink, Smartphone } from "../_libs/lucide-react5.mjs";
 import { Check, Shirt } from "../_libs/lucide-react6.mjs";
 import { Crosshair } from "../_libs/lucide-react8.mjs";
 import { toast } from "../_libs/sonner.mjs";
-import { cn } from "./router-CjO2cIXY.mjs";
+import { cn } from "./router-C2-3Lz-y.mjs";
 import { CATEGORY_WALLETS, MLC_TOKEN, SHOP_ITEMS } from "./fixtures-BUTWHiAe.mjs";
-import { MOBILE_WALLETS, PRICE_LABEL, hasInjectedWallet, isMobileDevice, payMlc, paymentErrorMessage, shortAddress } from "./wallet-button-DYu6Rcw-.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/shop-DZMuWc_W.js
+import { MOBILE_WALLETS, PRICE_LABEL, hasInjectedWallet, isMobileDevice, payMlc, paymentErrorMessage, shortAddress } from "./wallet-button-Dk1G_nET.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/shop-CFCv8MQx.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var KEY = "morles-inventory-v1";

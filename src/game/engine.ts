@@ -23,7 +23,6 @@ import {
   damageAfterObstacleCheck,
   isBlockedByObstacle,
   isWithinWeaponRange,
-  shouldUseAimAssist,
   projectileDamage,
   spreadOffset,
 } from './combat-diagnostics'
@@ -1287,10 +1286,10 @@ export class Game {
 
   /** Gentle rolling hills so the map isn't completely flat. */
   private addHills(isl: IslandDef, r: () => number) {
-    const count = isl.id === 'urban' ? 2 : 3
+    const count = isl.id === 'urban' ? 2 : isl.id === 'tropical' ? 5 : 4
     for (let i = 0; i < count; i++) {
-      const hr = 12 + r() * 14
-      const hh = 3 + r() * 4
+      const hr = 16 + r() * 16
+      const hh = 3.5 + r() * 5
       const p = this.freeSpot(
         isl,
         r,
@@ -3287,11 +3286,12 @@ export class Game {
     const targets: THREE.Object3D[] = [...this.solidTargets]
     if (this.trainingTarget) targets.push(this.trainingTarget.mesh)
     this.bots.forEach((b) => b.alive && targets.push(b.hitbox))
-    // When aim assist locks on, the bullet flies straight to the bot's chest
-    // instead of following where the cannon visually points.
-    const assist = shouldUseAimAssist(this.input.aim)
-      ? this.aimAssistTarget()
-      : null
+    // Free Fire style auto-aim: bullets snap to the nearest bot's chest
+    // whenever the crosshair is near one — aiming or not (the cone is wider
+    // when hip-firing).
+    const assist = this.aimAssistTarget(
+      this.input.aim ? AIM_ASSIST_ANGLE : AIM_ASSIST_ANGLE * 2,
+    )
     const damagePerPellet = projectileDamage(this.weapon.damage, pellets)
     const diagnostic: ShotDiagnostic | null = this.opts.training
       ? {
@@ -3317,12 +3317,14 @@ export class Game {
             .sub(origin)
             .normalize()
         : camDir.clone()
+      // Locked assist keeps the pellets tight so they all land on the chest.
+      const effectiveSpread = assist ? spread * 0.15 : spread
       const dir = shotDir
         .add(
           new THREE.Vector3(
-            spreadOffset(Math.random(), spread),
-            spreadOffset(Math.random(), spread),
-            spreadOffset(Math.random(), spread),
+            spreadOffset(Math.random(), effectiveSpread),
+            spreadOffset(Math.random(), effectiveSpread),
+            spreadOffset(Math.random(), effectiveSpread),
           ),
         )
         .normalize()

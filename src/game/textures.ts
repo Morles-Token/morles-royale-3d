@@ -228,17 +228,31 @@ export function groundSurface(biome: BiomeId, base: number): SurfaceMaps {
         c.fillStyle = `rgb(${v},${v},${v})`
         c.fillRect(0, y, s, 1)
       }
+      blotches(c, s, r, 40, 'rgba(40,40,40,0.4)', 4, 16)
+      specks(c, s, r, 1400, ['#5a5a5a', '#a8a8a8'], 1, 3)
+    } else if (biome === 'tropical') {
+      // Lush lawn: soft darker/lighter grass patches plus short grass tufts,
+      // so the field reads as grass instead of a flat green slab.
+      blotches(c, s, r, 30, 'rgba(30,84,26,0.3)', 6, 22)
+      blotches(c, s, r, 20, 'rgba(168,230,112,0.25)', 5, 18)
+      blotches(c, s, r, 10, 'rgba(122,178,60,0.2)', 8, 26)
+      c.strokeStyle = 'rgba(28,72,24,0.5)'
+      c.lineWidth = 1
+      for (let i = 0; i < 340; i++) {
+        const x = r() * s
+        const y = r() * s
+        c.beginPath()
+        c.moveTo(x, y)
+        c.lineTo(x + (r() - 0.5) * 3, y - 2 - r() * 2)
+        c.stroke()
+      }
+      specks(c, s, r, 900, ['#2f5e24', '#7ab04c'], 1, 2)
+    } else {
+      // Snow: soft white drifts and faint blue shadows.
+      blotches(c, s, r, 40, 'rgba(255,255,255,0.35)', 4, 16)
+      blotches(c, s, r, 14, 'rgba(150,180,205,0.18)', 6, 18)
+      specks(c, s, r, 1400, ['#dfe9f2', '#b8c8d8'], 1, 3)
     }
-    blotches(
-      c,
-      s,
-      r,
-      40,
-      biome === 'snow' ? 'rgba(255,255,255,0.35)' : 'rgba(40,40,40,0.4)',
-      4,
-      16,
-    )
-    specks(c, s, r, 1400, ['#5a5a5a', '#a8a8a8'], 1, 3)
   }
   const roughness: Draw = (c, s, r) => {
     const base = { tropical: 230, snow: 150, desert: 245, urban: 215 }[biome]

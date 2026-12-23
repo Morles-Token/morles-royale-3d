@@ -1,8 +1,9 @@
 import { __toESM } from "../_runtime.mjs";
 import { require_react } from "../_libs/react.mjs";
 import { require_jsx_runtime } from "../_libs/react2.mjs";
-import { cn } from "./router-CjO2cIXY.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/controls-BF2tNl8V.js
+import { Eye, EyeOff } from "../_libs/lucide-react9.mjs";
+import { cn } from "./router-C2-3Lz-y.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/controls-CBj2rKA-.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var ctx = null;
@@ -643,7 +644,244 @@ var DEFAULT_LAYOUT = {
 		x: .5,
 		y: .62,
 		scale: 1
+	},
+	opacity: .85,
+	sensitivity: 1,
+	preset: "HUD 1"
+};
+var LAYOUT_PRESETS = [
+	{
+		name: "HUD 1",
+		positions: {
+			joystick: {
+				x: .12,
+				y: .78,
+				scale: 1
+			},
+			fire: {
+				x: .91,
+				y: .73,
+				scale: 1
+			},
+			aim: {
+				x: .9,
+				y: .4,
+				scale: 1
+			},
+			jump: {
+				x: .72,
+				y: .78,
+				scale: 1
+			},
+			crouch: {
+				x: .62,
+				y: .78,
+				scale: 1
+			},
+			prone: {
+				x: .68,
+				y: .66,
+				scale: 1
+			},
+			heal: {
+				x: .82,
+				y: .58,
+				scale: 1
+			},
+			weapon1: {
+				x: .74,
+				y: .42,
+				scale: 1
+			},
+			weapon2: {
+				x: .83,
+				y: .32,
+				scale: 1
+			},
+			interact: {
+				x: .5,
+				y: .62,
+				scale: 1
+			}
+		}
+	},
+	{
+		name: "HUD 2",
+		positions: {
+			joystick: {
+				x: .14,
+				y: .8,
+				scale: 1.05
+			},
+			fire: {
+				x: .88,
+				y: .68,
+				scale: 1.1
+			},
+			aim: {
+				x: .88,
+				y: .42,
+				scale: 1
+			},
+			jump: {
+				x: .72,
+				y: .82,
+				scale: 1
+			},
+			crouch: {
+				x: .62,
+				y: .82,
+				scale: 1
+			},
+			prone: {
+				x: .67,
+				y: .7,
+				scale: 1
+			},
+			heal: {
+				x: .82,
+				y: .56,
+				scale: 1
+			},
+			weapon1: {
+				x: .74,
+				y: .44,
+				scale: 1
+			},
+			weapon2: {
+				x: .84,
+				y: .3,
+				scale: 1
+			},
+			interact: {
+				x: .5,
+				y: .6,
+				scale: 1
+			}
+		}
+	},
+	{
+		name: "HUD 3",
+		positions: {
+			joystick: {
+				x: .1,
+				y: .76,
+				scale: 1.15
+			},
+			fire: {
+				x: .86,
+				y: .74,
+				scale: 1.25
+			},
+			aim: {
+				x: .85,
+				y: .46,
+				scale: 1.05
+			},
+			jump: {
+				x: .7,
+				y: .84,
+				scale: 1
+			},
+			crouch: {
+				x: .6,
+				y: .84,
+				scale: 1
+			},
+			prone: {
+				x: .65,
+				y: .72,
+				scale: 1
+			},
+			heal: {
+				x: .8,
+				y: .56,
+				scale: 1
+			},
+			weapon1: {
+				x: .72,
+				y: .46,
+				scale: 1
+			},
+			weapon2: {
+				x: .83,
+				y: .32,
+				scale: 1
+			},
+			interact: {
+				x: .5,
+				y: .58,
+				scale: 1
+			}
+		}
+	},
+	{
+		name: "HUD 4",
+		positions: {
+			joystick: {
+				x: .86,
+				y: .8,
+				scale: 1
+			},
+			fire: {
+				x: .12,
+				y: .68,
+				scale: 1.1
+			},
+			aim: {
+				x: .16,
+				y: .42,
+				scale: 1
+			},
+			jump: {
+				x: .28,
+				y: .82,
+				scale: 1
+			},
+			crouch: {
+				x: .38,
+				y: .82,
+				scale: 1
+			},
+			prone: {
+				x: .32,
+				y: .7,
+				scale: 1
+			},
+			heal: {
+				x: .18,
+				y: .56,
+				scale: 1
+			},
+			weapon1: {
+				x: .26,
+				y: .44,
+				scale: 1
+			},
+			weapon2: {
+				x: .16,
+				y: .3,
+				scale: 1
+			},
+			interact: {
+				x: .5,
+				y: .62,
+				scale: 1
+			}
+		}
 	}
+];
+var CONTROL_LABELS = {
+	joystick: "Mover",
+	fire: "Fuego",
+	aim: "Mira",
+	jump: "Salto",
+	crouch: "Agachar",
+	prone: "Echarse",
+	heal: "Botiquín",
+	weapon1: "Arma 1",
+	weapon2: "Arma 2",
+	interact: "Acción"
 };
 var clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 function loadLayout() {
@@ -660,9 +898,13 @@ function loadLayout() {
 			if (typeof sx === "number" && typeof sy === "number") next[id] = {
 				x: clamp(sx, .03, .97),
 				y: clamp(sy, .06, .95),
-				scale: clamp(saved?.scale ?? 1, MIN_SCALE, MAX_SCALE)
+				scale: clamp(saved?.scale ?? 1, MIN_SCALE, MAX_SCALE),
+				visible: saved?.visible
 			};
 		}
+		if (typeof parsed.opacity === "number") next.opacity = clamp(parsed.opacity, .3, 1);
+		if (typeof parsed.sensitivity === "number") next.sensitivity = clamp(parsed.sensitivity, .4, 2.5);
+		if (typeof parsed.preset === "string") next.preset = parsed.preset;
 		return next;
 	} catch {
 		return DEFAULT_LAYOUT;
@@ -699,11 +941,30 @@ function useHudLayout() {
 			localStorage.removeItem(STORAGE_KEY);
 		} catch {}
 	};
+	const applyPreset = (name) => {
+		const preset = LAYOUT_PRESETS.find((p) => p.name === name);
+		if (!preset) return;
+		setLayout((l) => ({
+			...l,
+			...preset.positions,
+			preset: name
+		}));
+	};
+	const toggleVisible = (id) => setLayout((l) => ({
+		...l,
+		preset: "PERSONALIZADO",
+		[id]: {
+			...l[id],
+			visible: l[id].visible === false
+		}
+	}));
 	return {
 		layout,
 		update,
 		save,
-		reset
+		reset,
+		applyPreset,
+		toggleVisible
 	};
 }
 var PREVIEW_INPUT = {
@@ -744,7 +1005,9 @@ function HudControls({ input, canEnter, inVehicle, nearDoor, crouching, prone, n
 	const positionStyle = (id) => ({
 		left: `${layout[id].x * 100}%`,
 		top: `${layout[id].y * 100}%`,
-		transform: `translate(-50%, -50%) scale(${layout[id].scale})`
+		transform: `translate(-50%, -50%) scale(${layout[id].scale})`,
+		...layout[id].visible === false && !editing ? { display: "none" } : {},
+		...layout[id].visible === false && editing ? { opacity: .3 } : {}
 	});
 	const onDown = (e) => {
 		unlockAudio();
@@ -791,8 +1054,8 @@ function HudControls({ input, canEnter, inVehicle, nearDoor, crouching, prone, n
 		}
 		const last = looks.current.get(e.pointerId);
 		if (last) {
-			input.lookDX += (e.clientX - last.x) * 1.6;
-			input.lookDY += (e.clientY - last.y) * 1.6;
+			input.lookDX += (e.clientX - last.x) * 1.6 * layout.sensitivity;
+			input.lookDY += (e.clientY - last.y) * 1.6 * layout.sensitivity;
 			looks.current.set(e.pointerId, {
 				x: e.clientX,
 				y: e.clientY
@@ -826,6 +1089,7 @@ function HudControls({ input, canEnter, inVehicle, nearDoor, crouching, prone, n
 		const y = clamp((e.clientY - rect.top) / rect.height, .06, .95);
 		update((current) => ({
 			...current,
+			preset: "PERSONALIZADO",
 			[id]: {
 				...current[id],
 				x,
@@ -922,6 +1186,7 @@ function HudControls({ input, canEnter, inVehicle, nearDoor, crouching, prone, n
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		ref: root,
 		className: "absolute inset-0 z-10 touch-none",
+		style: { opacity: layout.opacity },
 		onPointerDown: onDown,
 		onPointerMove: onMove,
 		onPointerUp: onUp,
@@ -1103,7 +1368,7 @@ function TouchControls(props) {
 * touch). Changes persist automatically in localStorage.
 */
 function HudEditor({ onClose }) {
-	const { layout, update, save, reset } = useHudLayout();
+	const { layout, update, save, reset, applyPreset, toggleVisible } = useHudLayout();
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "fixed inset-0 z-[60] overflow-hidden bg-[radial-gradient(ellipse_at_center,#243b2b,#0b0f1a_75%)]",
 		children: [
@@ -1131,6 +1396,88 @@ function HudEditor({ onClose }) {
 						children: "LISTO"
 					})]
 				})]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "pointer-events-auto absolute inset-x-3 top-20 z-30 flex flex-col gap-2 rounded-xl border border-white/10 bg-black/65 p-3 backdrop-blur-md sm:inset-x-auto sm:left-3 sm:w-96",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex flex-wrap items-center gap-1.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "mr-1 text-[10px] font-black uppercase tracking-widest text-white/55",
+								children: "Diseño"
+							}),
+							LAYOUT_PRESETS.map((p) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								onClick: () => applyPreset(p.name),
+								className: cn("rounded px-2 py-1 text-[11px] font-bold", layout.preset === p.name ? "bg-amber-400 text-black" : "bg-white/10 text-white hover:bg-white/20"),
+								children: p.name
+							}, p.name)),
+							layout.preset === "PERSONALIZADO" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "rounded bg-emerald-400/20 px-2 py-1 text-[11px] font-bold text-emerald-200",
+								children: "PERSONALIZADO"
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "flex items-center gap-2 text-[11px] font-bold text-white/70",
+						children: [
+							"Opacidad",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "range",
+								min: 30,
+								max: 100,
+								value: Math.round(layout.opacity * 100),
+								onChange: (e) => update((l) => ({
+									...l,
+									preset: "PERSONALIZADO",
+									opacity: Number(e.target.value) / 100
+								})),
+								className: "flex-1 accent-amber-300"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "w-8 text-right",
+								children: [Math.round(layout.opacity * 100), "%"]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "flex items-center gap-2 text-[11px] font-bold text-white/70",
+						children: [
+							"Sensibilidad",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "range",
+								min: 40,
+								max: 250,
+								value: Math.round(layout.sensitivity * 100),
+								onChange: (e) => update((l) => ({
+									...l,
+									preset: "PERSONALIZADO",
+									sensitivity: Number(e.target.value) / 100
+								})),
+								className: "flex-1 accent-amber-300"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "w-12 text-right",
+								children: [Math.round(layout.sensitivity * 100), "%"]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex flex-wrap items-center gap-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "mr-1 text-[10px] font-black uppercase tracking-widest text-white/55",
+							children: "Mostrar"
+						}), CONTROL_IDS.map((id) => {
+							const hidden = layout[id].visible === false;
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								onClick: () => toggleVisible(id),
+								"aria-label": `${hidden ? "Mostrar" : "Ocultar"} ${CONTROL_LABELS[id]}`,
+								className: cn("flex items-center gap-1 rounded px-2 py-1 text-[11px] font-bold", hidden ? "bg-white/5 text-white/40" : "bg-white/10 text-white hover:bg-white/20"),
+								children: [hidden ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "size-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "size-3.5" }), CONTROL_LABELS[id]]
+							}, id);
+						})]
+					})
+				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(HudControls, {
 				input: PREVIEW_INPUT,
